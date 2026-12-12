@@ -5,8 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fortv.player.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,11 @@ enum class HomeTab(val label: String) {
     ACCOUNT("Cuenta")
 }
 
+data class HomeSection(
+    val category: CategoryItem,
+    val items: List<VodMovie>
+)
+
 data class MainUiState(
     val isLoggedIn: Boolean = false,
     val isLoading: Boolean = false,
@@ -34,16 +41,18 @@ data class MainUiState(
 
     val liveCategories: List<CategoryItem> = emptyList(),
     val liveChannels: List<LiveChannel> = emptyList(),
+    val filteredLiveChannels: List<LiveChannel> = emptyList(),
 
     val vodCategories: List<CategoryItem> = emptyList(),
     val vodMovies: List<VodMovie> = emptyList(),
-    val vodGroups: List<VodGroup> = emptyList(),
+    val filteredVodMovies: List<VodMovie> = emptyList(),
+    val homeSections: List<HomeSection> = emptyList(),
 
     val seriesCategories: List<CategoryItem> = emptyList(),
     val seriesList: List<SeriesItem> = emptyList(),
+    val filteredSeriesList: List<SeriesItem> = emptyList(),
 
-    val selectedMovieGroup: VodGroup? = null,
-    val selectedVariant: VodMovie? = null,
+    val selectedMovie: VodMovie? = null,
     val movieDetails: VodDetails? = null,
     val isLoadingMovieDetails: Boolean = false,
 
@@ -56,6 +65,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = PrefsManager(application)
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+    private var filterJob: Job? = null
+    private var loadJob: Job? = null
 
     init {
         val saved = prefs.getServers()
@@ -126,52 +137,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadAllServers(servers: List<XtreamCredentials>) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            val results = servers.map { creds ->
+
+            // 1. Autenticar rápido para mostrar la app y Cuenta enseguida
+            val serverStates = servers.map { creds ->
                 async {
                     try {
-                        val infoDef = async { XtreamApi.authenticate(creds) }
-                        val liveCatsDef = async { XtreamApi.getLiveCategories(creds) }
-                        val liveStreamsDef = async { XtreamApi.getLiveStreams(creds) }
-                        val vodCatsDef = async { XtreamApi.getVodCategories(creds) }
-                        val vodStreamsDef = async { XtreamApi.getVodStreams(creds) }
-                        val seriesCatsDef = async { XtreamApi.getSeriesCategories(creds) }
-                        val seriesListDef = async { XtreamApi.getSeries(creds) }
-
-                        ServerLoadResult(
-                            server = ConnectedServer(creds = creds, userInfo = infoDef.await()),
-                            liveCats = liveCatsDef.await(),
-                            liveStreams = liveStreamsDef.await(),
-                            vodCats = vodCatsDef.await(),
-                            vodStreams = vodStreamsDef.await(),
-                            seriesCats = seriesCatsDef.await(),
-                            seriesList = seriesListDef.await()
-                        )
+                        ConnectedServer(creds = creds, userInfo = XtreamApi.authenticate(creds))
                     } catch (e: Exception) {
-                        ServerLoadResult(
-                            server = ConnectedServer(creds = creds, error = e.message ?: "Error de conexión")
-                        )
+                        ConnectedServer(creds = creds, error = e.message ?: "Error de conexión")
                     }
                 }
             }.awaitAll()
 
-            val allVod = results.flatMap { it.vodStreams }
-            val grouped = withContext(Dispatchers.Default) {
-                CatalogUtils.groupMovies(allVod)
+            val activeCreds = serverStates.filter { it.error == null }.map { it.creds }
+            _uiState.value = _uiState.value.copy(
+                connectedServers = serverStates,
+                isLoading = activeCreds.isNotEmpty()
+            )
+            if (activeCreds.isEmpty()) return@launch
+
+            // 2. Cargar Películas, Series y TV en paralelo y actualizar apenas llega cada bloque
+            val vodJob = async {
+                val cats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val movies = activeCreds.map { async { runCatching { XtreamApi.getVodStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val sections = withContext(Dispatchers.Default) {
+                    cats.take(6).mapNotNull { cat ->
+                        val list = movies.filter { it.categoryKey == cat.uniqueKey }.take(20)
+                        if (list.isNotEmpty()) HomeSection(cat, list) else null
+                    }
+                }
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    vodCategories = cats,
+                    vodMovies = movies,
+                    filteredVodMovies = movies,
+                    homeSections = sections
+                )
             }
 
-            _uiState.value = _uiState.value.copy(
-                isLoading = false,
-                connectedServers = results.map { it.server },
-                liveCategories = results.flatMap { it.liveCats },
-                liveChannels = results.flatMap { it.liveStreams },
-                vodCategories = results.flatMap { it.vodCats },
-                vodMovies = allVod,
-                vodGroups = grouped,
-                seriesCategories = results.flatMap { it.seriesCats },
-                seriesList = results.flatMap { it.seriesList }
-            )
+            val seriesJob = async {
+                val cats = activeCreds.map { async { runCatching { XtreamApi.getSeriesCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val series = activeCreds.map { async { runCatching { XtreamApi.getSeries(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                _uiState.value = _uiState.value.copy(
+                    seriesCategories = cats,
+                    seriesList = series,
+                    filteredSeriesList = series
+                )
+            }
+
+            val liveJob = async {
+                val cats = activeCreds.map { async { runCatching { XtreamApi.getLiveCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val channels = activeCreds.map { async { runCatching { XtreamApi.getLiveStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                _uiState.value = _uiState.value.copy(
+                    liveCategories = cats,
+                    liveChannels = channels,
+                    filteredLiveChannels = channels
+                )
+            }
+
+            awaitAll(vodJob, seriesJob, liveJob)
+            _uiState.value = _uiState.value.copy(isLoading = false)
+            scheduleFilter(immediate = true)
         }
     }
 
@@ -186,36 +215,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedCategoryKey = "ALL",
             searchQuery = ""
         )
+        scheduleFilter(immediate = true)
     }
 
     fun setCategory(categoryKey: String) {
         _uiState.value = _uiState.value.copy(selectedCategoryKey = categoryKey)
+        scheduleFilter(immediate = true)
     }
 
     fun setSearch(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
+        scheduleFilter(immediate = false)
     }
 
-    fun openMovieGroup(group: VodGroup) {
-        val firstVariant = group.variants.firstOrNull() ?: return
+    private fun scheduleFilter(immediate: Boolean) {
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch {
+            if (!immediate) delay(150)
+            val s = _uiState.value
+            val catKey = s.selectedCategoryKey
+            val normQuery = SearchUtils.normalize(s.searchQuery)
+            val compactQuery = normQuery.replace(" ", "")
+
+            when (s.activeTab) {
+                HomeTab.LIVE -> {
+                    val res = withContext(Dispatchers.Default) {
+                        s.liveChannels.filter { ch ->
+                            (catKey == "ALL" || ch.categoryKey == catKey) &&
+                                SearchUtils.matches(ch.searchNorm, ch.searchCompact, normQuery, compactQuery)
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(filteredLiveChannels = res)
+                }
+                HomeTab.MOVIES -> {
+                    val res = withContext(Dispatchers.Default) {
+                        s.vodMovies.filter { m ->
+                            (catKey == "ALL" || m.categoryKey == catKey) &&
+                                SearchUtils.matches(m.searchNorm, m.searchCompact, normQuery, compactQuery)
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(filteredVodMovies = res)
+                }
+                HomeTab.SERIES -> {
+                    val res = withContext(Dispatchers.Default) {
+                        s.seriesList.filter { item ->
+                            (catKey == "ALL" || item.categoryKey == catKey) &&
+                                SearchUtils.matches(item.searchNorm, item.searchCompact, normQuery, compactQuery)
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(filteredSeriesList = res)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun openMovie(movie: VodMovie) {
         _uiState.value = _uiState.value.copy(
-            selectedMovieGroup = group,
-            selectedVariant = firstVariant,
+            selectedMovie = movie,
             movieDetails = null,
             isLoadingMovieDetails = true
         )
-        fetchMovieDetails(firstVariant)
-    }
-
-    fun selectMovieVariant(variant: VodMovie) {
-        _uiState.value = _uiState.value.copy(
-            selectedVariant = variant,
-            isLoadingMovieDetails = true
-        )
-        fetchMovieDetails(variant)
-    }
-
-    private fun fetchMovieDetails(movie: VodMovie) {
         viewModelScope.launch {
             try {
                 val details = XtreamApi.getVodInfo(movie.creds, movie.streamId)
@@ -233,11 +293,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeMovie() {
-        _uiState.value = _uiState.value.copy(
-            selectedMovieGroup = null,
-            selectedVariant = null,
-            movieDetails = null
-        )
+        _uiState.value = _uiState.value.copy(selectedMovie = null, movieDetails = null)
     }
 
     fun openSeries(series: SeriesItem) {
@@ -267,17 +323,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        loadJob?.cancel()
+        filterJob?.cancel()
         prefs.clear()
         _uiState.value = MainUiState()
     }
-
-    private data class ServerLoadResult(
-        val server: ConnectedServer,
-        val liveCats: List<CategoryItem> = emptyList(),
-        val liveStreams: List<LiveChannel> = emptyList(),
-        val vodCats: List<CategoryItem> = emptyList(),
-        val vodStreams: List<VodMovie> = emptyList(),
-        val seriesCats: List<CategoryItem> = emptyList(),
-        val seriesList: List<SeriesItem> = emptyList()
-    )
 }

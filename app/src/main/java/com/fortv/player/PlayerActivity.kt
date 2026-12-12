@@ -123,12 +123,7 @@ class PlayerActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     private fun initPlayer(url: String) {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                15_000,
-                45_000,
-                500,
-                1_500
-            )
+            .setBufferDurationsMs(15_000, 45_000, 500, 1_500)
             .setBackBuffer(5_000, true)
             .build()
 

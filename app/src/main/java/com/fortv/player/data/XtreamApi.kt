@@ -15,7 +15,7 @@ object XtreamApi {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -27,25 +27,25 @@ object XtreamApi {
         return if (action != null) "$base&action=$action$extra" else base
     }
 
-    private suspend fun fetchString(url: String): String = withContext(Dispatchers.IO) {
+    private fun fetchStringSync(url: String): String {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "ForTVPlayer/1.0")
             .build()
         httpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw Exception("HTTP ${res.code}")
-            res.body?.string() ?: throw Exception("Respuesta vacía del servidor")
+            return res.body?.string() ?: throw Exception("Respuesta vacía del servidor")
         }
     }
 
-    suspend fun authenticate(creds: XtreamCredentials): UserInfo {
-        val raw = fetchString(buildApiUrl(creds))
+    suspend fun authenticate(creds: XtreamCredentials): UserInfo = withContext(Dispatchers.IO) {
+        val raw = fetchStringSync(buildApiUrl(creds))
         val obj = JSONObject(raw)
         val userInfo = obj.optJSONObject("user_info")
             ?: throw Exception("Credenciales inválidas o respuesta inesperada")
         val auth = userInfo.optInt("auth", 0)
         if (auth != 1) throw Exception("Usuario o contraseña incorrectos")
-        return UserInfo(
+        UserInfo(
             username = userInfo.optString("username", creds.username),
             status = userInfo.optString("status", "Active"),
             expDate = userInfo.optString("exp_date", ""),
@@ -54,14 +54,17 @@ object XtreamApi {
         )
     }
 
-    suspend fun getLiveCategories(creds: XtreamCredentials): List<CategoryItem> =
-        parseCategories(fetchString(buildApiUrl(creds, "get_live_categories")), creds.id)
+    suspend fun getLiveCategories(creds: XtreamCredentials): List<CategoryItem> = withContext(Dispatchers.IO) {
+        parseCategories(fetchStringSync(buildApiUrl(creds, "get_live_categories")), creds.id)
+    }
 
-    suspend fun getVodCategories(creds: XtreamCredentials): List<CategoryItem> =
-        parseCategories(fetchString(buildApiUrl(creds, "get_vod_categories")), creds.id)
+    suspend fun getVodCategories(creds: XtreamCredentials): List<CategoryItem> = withContext(Dispatchers.IO) {
+        parseCategories(fetchStringSync(buildApiUrl(creds, "get_vod_categories")), creds.id)
+    }
 
-    suspend fun getSeriesCategories(creds: XtreamCredentials): List<CategoryItem> =
-        parseCategories(fetchString(buildApiUrl(creds, "get_series_categories")), creds.id)
+    suspend fun getSeriesCategories(creds: XtreamCredentials): List<CategoryItem> = withContext(Dispatchers.IO) {
+        parseCategories(fetchStringSync(buildApiUrl(creds, "get_series_categories")), creds.id)
+    }
 
     private fun parseCategories(raw: String, serverId: String): List<CategoryItem> {
         val arr = JSONArray(raw)
@@ -79,56 +82,62 @@ object XtreamApi {
         return list
     }
 
-    suspend fun getLiveStreams(creds: XtreamCredentials): List<LiveChannel> {
-        val raw = fetchString(buildApiUrl(creds, "get_live_streams"))
+    suspend fun getLiveStreams(creds: XtreamCredentials): List<LiveChannel> = withContext(Dispatchers.IO) {
+        val raw = fetchStringSync(buildApiUrl(creds, "get_live_streams"))
         val arr = JSONArray(raw)
         val list = ArrayList<LiveChannel>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val name = o.optString("name", "Canal")
+            val norm = SearchUtils.normalize(name)
             list.add(
                 LiveChannel(
                     streamId = o.optInt("stream_id", 0),
-                    name = o.optString("name", "Canal"),
+                    name = name,
                     iconUrl = o.optString("stream_icon", ""),
                     categoryId = o.optString("category_id", ""),
-                    creds = creds
+                    creds = creds,
+                    searchNorm = norm,
+                    searchCompact = norm.replace(" ", "")
                 )
             )
         }
-        return list
+        list
     }
 
-    suspend fun getVodStreams(creds: XtreamCredentials): List<VodMovie> {
-        val raw = fetchString(buildApiUrl(creds, "get_vod_streams"))
+    suspend fun getVodStreams(creds: XtreamCredentials): List<VodMovie> = withContext(Dispatchers.IO) {
+        val raw = fetchStringSync(buildApiUrl(creds, "get_vod_streams"))
         val arr = JSONArray(raw)
         val list = ArrayList<VodMovie>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val name = o.optString("name", "Película")
+            val norm = SearchUtils.normalize(name)
             val ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
-            val tmdb = o.optString("tmdb_id", "").ifBlank { o.optString("tmdb", "") }
             list.add(
                 VodMovie(
                     streamId = o.optInt("stream_id", 0),
-                    name = o.optString("name", "Película"),
+                    name = name,
                     iconUrl = o.optString("stream_icon", ""),
                     categoryId = o.optString("category_id", ""),
                     rating = o.optString("rating", ""),
                     extension = ext,
-                    tmdbId = if (tmdb == "null") "" else tmdb,
-                    creds = creds
+                    creds = creds,
+                    searchNorm = norm,
+                    searchCompact = norm.replace(" ", "")
                 )
             )
         }
-        return list
+        list
     }
 
-    suspend fun getVodInfo(creds: XtreamCredentials, vodId: Int): VodDetails {
-        val raw = fetchString(buildApiUrl(creds, "get_vod_info", "&vod_id=$vodId"))
+    suspend fun getVodInfo(creds: XtreamCredentials, vodId: Int): VodDetails = withContext(Dispatchers.IO) {
+        val raw = fetchStringSync(buildApiUrl(creds, "get_vod_info", "&vod_id=$vodId"))
         val obj = JSONObject(raw)
-        val info = obj.optJSONObject("info") ?: return VodDetails()
+        val info = obj.optJSONObject("info") ?: return@withContext VodDetails()
         val backdrops = info.optJSONArray("backdrop_path")
         val backdrop = if (backdrops != null && backdrops.length() > 0) backdrops.optString(0, "") else ""
-        return VodDetails(
+        VodDetails(
             plot = info.optString("plot", info.optString("description", "")),
             genre = info.optString("genre", ""),
             releaseDate = info.optString("releasedate", ""),
@@ -139,31 +148,35 @@ object XtreamApi {
         )
     }
 
-    suspend fun getSeries(creds: XtreamCredentials): List<SeriesItem> {
-        val raw = fetchString(buildApiUrl(creds, "get_series"))
+    suspend fun getSeries(creds: XtreamCredentials): List<SeriesItem> = withContext(Dispatchers.IO) {
+        val raw = fetchStringSync(buildApiUrl(creds, "get_series"))
         val arr = JSONArray(raw)
         val list = ArrayList<SeriesItem>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val name = o.optString("name", "Serie")
+            val norm = SearchUtils.normalize(name)
             list.add(
                 SeriesItem(
                     seriesId = o.optInt("series_id", 0),
-                    name = o.optString("name", "Serie"),
+                    name = name,
                     coverUrl = o.optString("cover", ""),
                     categoryId = o.optString("category_id", ""),
                     rating = o.optString("rating", ""),
                     plot = o.optString("plot", ""),
                     genre = o.optString("genre", ""),
                     releaseDate = o.optString("releaseDate", ""),
-                    creds = creds
+                    creds = creds,
+                    searchNorm = norm,
+                    searchCompact = norm.replace(" ", "")
                 )
             )
         }
-        return list
+        list
     }
 
-    suspend fun getSeriesInfo(creds: XtreamCredentials, seriesId: Int): SeriesDetails {
-        val raw = fetchString(buildApiUrl(creds, "get_series_info", "&series_id=$seriesId"))
+    suspend fun getSeriesInfo(creds: XtreamCredentials, seriesId: Int): SeriesDetails = withContext(Dispatchers.IO) {
+        val raw = fetchStringSync(buildApiUrl(creds, "get_series_info", "&series_id=$seriesId"))
         val obj = JSONObject(raw)
         val info = obj.optJSONObject("info")
         val backdrops = info?.optJSONArray("backdrop_path")
@@ -198,7 +211,7 @@ object XtreamApi {
                 result[seasonNum] = epList.sortedBy { it.episodeNum }
             }
         }
-        return SeriesDetails(
+        SeriesDetails(
             backdropUrl = backdrop.ifBlank { info?.optString("cover", "") ?: "" },
             plot = info?.optString("plot", "") ?: "",
             genre = info?.optString("genre", "") ?: "",

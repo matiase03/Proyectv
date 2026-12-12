@@ -37,7 +37,6 @@ class PrefsManager(context: Context) {
             if (list.isNotEmpty()) return list
         }
 
-        // Migración o valores por defecto de BuildConfig
         val legacyServer = prefs.getString("server_url", BuildConfig.DEFAULT_SERVER) ?: BuildConfig.DEFAULT_SERVER
         val legacyUser = prefs.getString("username", BuildConfig.DEFAULT_USER) ?: BuildConfig.DEFAULT_USER
         val legacyPass = prefs.getString("password", BuildConfig.DEFAULT_PASS) ?: BuildConfig.DEFAULT_PASS

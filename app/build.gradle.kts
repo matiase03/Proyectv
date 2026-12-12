@@ -17,7 +17,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "1.2.0"
+        versionName = "1.4.0"
 
         buildConfigField("String", "DEFAULT_SERVER", "\"$envServer\"")
         buildConfigField("String", "DEFAULT_USER", "\"$envUser\"")

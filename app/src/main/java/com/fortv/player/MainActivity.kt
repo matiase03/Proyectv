@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +44,19 @@ import com.fortv.player.ui.MainViewModel
 private val NetflixBg = Color(0xFF0A0A0C)
 private val NetflixCard = Color(0xFF16161B)
 private val NetflixRed = Color(0xFFE50914)
+
+@Composable
+private fun Modifier.tvCardFocus(shape: RoundedCornerShape = RoundedCornerShape(8.dp)): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this
+        .scale(if (focused) 1.04f else 1f)
+        .border(
+            width = if (focused) 2.5.dp else 0.dp,
+            color = if (focused) Color.White else Color.Transparent,
+            shape = shape
+        )
+        .onFocusChanged { focused = it.isFocused }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,9 +82,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ForTVApp(vm: MainViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
-    val vodCategoryMap = remember(state.vodCategories) {
-        state.vodCategories.associate { it.uniqueKey to it.name }
-    }
 
     when {
         !state.isLoggedIn -> {
@@ -79,15 +92,11 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 onLogin = { s, u, p -> vm.loginFirstServer(s, u, p) }
             )
         }
-        state.selectedMovieGroup != null && state.selectedVariant != null -> {
+        state.selectedMovie != null -> {
             MovieDetailScreen(
-                group = state.selectedMovieGroup!!,
-                selectedVariant = state.selectedVariant!!,
-                categoryMap = vodCategoryMap,
-                showServerTag = state.connectedServers.size > 1,
+                movie = state.selectedMovie!!,
                 details = state.movieDetails,
                 isLoading = state.isLoadingMovieDetails,
-                onSelectVariant = { vm.selectMovieVariant(it) },
                 onBack = { vm.closeMovie() }
             )
         }
@@ -227,7 +236,7 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                 )
             }
 
-            if (state.isLoading) {
+            if (state.isLoading && state.activeTab != HomeTab.ACCOUNT) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = NetflixRed)
                 }
@@ -242,17 +251,12 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                 selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
-                            val filtered = remember(state.liveChannels, state.selectedCategoryKey, state.searchQuery) {
-                                state.liveChannels.filter { ch ->
-                                    (state.selectedCategoryKey == "ALL" || ch.categoryKey == state.selectedCategoryKey) &&
-                                        CatalogUtils.matchesSearch(ch.name, state.searchQuery)
-                                }
-                            }
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(filtered, key = { it.uniqueKey }) { ch ->
+                                items(state.filteredLiveChannels, key = { it.uniqueKey }) { ch ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .tvCardFocus(RoundedCornerShape(10.dp))
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(NetflixCard)
                                             .clickable {
@@ -307,24 +311,17 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                 selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
-                            val filtered = remember(state.vodGroups, state.selectedCategoryKey, state.searchQuery) {
-                                state.vodGroups.filter { g ->
-                                    (state.selectedCategoryKey == "ALL" || state.selectedCategoryKey in g.categoryKeys) &&
-                                        CatalogUtils.matchesSearch(g.displayName, state.searchQuery)
-                                }
-                            }
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(filtered, key = { it.key }) { group ->
+                                items(state.filteredVodMovies, key = { it.uniqueKey }) { movie ->
                                     PosterCard(
-                                        title = group.displayName,
-                                        imageUrl = group.iconUrl,
-                                        rating = group.rating,
-                                        sourcesCount = group.variants.size,
-                                        onClick = { vm.openMovieGroup(group) }
+                                        title = movie.name,
+                                        imageUrl = movie.iconUrl,
+                                        rating = movie.rating,
+                                        onClick = { vm.openMovie(movie) }
                                     )
                                 }
                             }
@@ -338,18 +335,12 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                 selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
-                            val filtered = remember(state.seriesList, state.selectedCategoryKey, state.searchQuery) {
-                                state.seriesList.filter { s ->
-                                    (state.selectedCategoryKey == "ALL" || s.categoryKey == state.selectedCategoryKey) &&
-                                        CatalogUtils.matchesSearch(s.name, state.searchQuery)
-                                }
-                            }
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(filtered, key = { it.uniqueKey }) { series ->
+                                items(state.filteredSeriesList, key = { it.uniqueKey }) { series ->
                                     PosterCard(
                                         title = series.name,
                                         imageUrl = series.coverUrl,
@@ -380,16 +371,15 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
 @Composable
 fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
-    val featuredGroup = remember(state.vodGroups) {
-        state.vodGroups.firstOrNull { it.iconUrl.isNotBlank() }
+    val featuredMovie = remember(state.vodMovies) {
+        state.vodMovies.firstOrNull { it.iconUrl.isNotBlank() }
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        if (featuredGroup != null) {
-            val featuredVariant = featuredGroup.variants.first()
+        if (featuredMovie != null) {
             item {
                 Box(
                     modifier = Modifier
@@ -397,8 +387,8 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         .height(380.dp)
                 ) {
                     AsyncImage(
-                        model = featuredGroup.iconUrl,
-                        contentDescription = featuredGroup.displayName,
+                        model = featuredMovie.iconUrl,
+                        contentDescription = featuredMovie.name,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -425,7 +415,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            featuredGroup.displayName,
+                            featuredMovie.name,
                             color = Color.White,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -438,8 +428,8 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 onClick = {
                                     PlayerActivity.launch(
                                         context,
-                                        featuredGroup.displayName,
-                                        XtreamApi.movieUrl(featuredVariant.creds, featuredVariant.streamId, featuredVariant.extension)
+                                        featuredMovie.name,
+                                        XtreamApi.movieUrl(featuredMovie.creds, featuredMovie.streamId, featuredMovie.extension)
                                     )
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White)
@@ -448,7 +438,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 Spacer(Modifier.width(4.dp))
                                 Text("Reproducir", color = Color.Black, fontWeight = FontWeight.Bold)
                             }
-                            OutlinedButton(onClick = { vm.openMovieGroup(featuredGroup) }) {
+                            OutlinedButton(onClick = { vm.openMovie(featuredMovie) }) {
                                 Icon(Icons.Default.Info, contentDescription = null, tint = Color.White)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Más info", color = Color.White)
@@ -459,34 +449,27 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             }
         }
 
-        val movieCats = state.vodCategories.take(6)
-        items(movieCats, key = { "vod_${it.uniqueKey}" }) { cat ->
-            val itemsInCat = remember(state.vodGroups, cat.uniqueKey) {
-                state.vodGroups.filter { cat.uniqueKey in it.categoryKeys }.take(20)
-            }
-            if (itemsInCat.isNotEmpty()) {
-                Column {
-                    Text(
-                        cat.name,
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(itemsInCat, key = { it.key }) { group ->
-                            Box(modifier = Modifier.width(120.dp)) {
-                                PosterCard(
-                                    title = group.displayName,
-                                    imageUrl = group.iconUrl,
-                                    rating = group.rating,
-                                    sourcesCount = group.variants.size,
-                                    onClick = { vm.openMovieGroup(group) }
-                                )
-                            }
+        items(state.homeSections, key = { "vod_${it.category.uniqueKey}" }) { section ->
+            Column {
+                Text(
+                    section.category.name,
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(section.items, key = { it.uniqueKey }) { movie ->
+                        Box(modifier = Modifier.width(120.dp)) {
+                            PosterCard(
+                                title = movie.name,
+                                imageUrl = movie.iconUrl,
+                                rating = movie.rating,
+                                onClick = { vm.openMovie(movie) }
+                            )
                         }
                     }
                 }
@@ -558,11 +541,11 @@ fun PosterCard(
     title: String,
     imageUrl: String,
     rating: String = "",
-    sourcesCount: Int = 1,
     onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
+            .tvCardFocus(RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
             .background(NetflixCard)
             .clickable(onClick = onClick)
@@ -591,20 +574,6 @@ fun PosterCard(
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
-            if (sourcesCount > 1) {
-                Text(
-                    text = "$sourcesCount opc.",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCCE50914))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                )
-            }
         }
         Text(
             text = title,
@@ -619,17 +588,13 @@ fun PosterCard(
 
 @Composable
 fun MovieDetailScreen(
-    group: VodGroup,
-    selectedVariant: VodMovie,
-    categoryMap: Map<String, String>,
-    showServerTag: Boolean,
+    movie: VodMovie,
     details: VodDetails?,
     isLoading: Boolean,
-    onSelectVariant: (VodMovie) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: group.iconUrl
+    val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: movie.iconUrl
 
     Column(
         modifier = Modifier
@@ -644,7 +609,7 @@ fun MovieDetailScreen(
         ) {
             AsyncImage(
                 model = heroImage,
-                contentDescription = group.displayName,
+                contentDescription = movie.name,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -664,46 +629,23 @@ fun MovieDetailScreen(
         }
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(group.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(movie.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
             val metaParts = listOfNotNull(
                 details?.releaseDate?.takeIf { it.isNotBlank() },
                 details?.duration?.takeIf { it.isNotBlank() },
-                group.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
+                movie.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
             )
             if (metaParts.isNotEmpty()) {
                 Text(metaParts.joinToString("  •  "), color = Color.LightGray, fontSize = 13.sp)
-            }
-
-            if (group.variants.size > 1) {
-                Text(
-                    "Elegí idioma / fuente (${group.variants.size} disponibles):",
-                    color = Color.LightGray,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(group.variants, key = { it.uniqueKey }) { variant ->
-                        val label = CatalogUtils.extractVariantLabel(
-                            variant,
-                            categoryMap[variant.categoryKey],
-                            showServerTag
-                        )
-                        FilterChip(
-                            selected = variant.uniqueKey == selectedVariant.uniqueKey,
-                            onClick = { onSelectVariant(variant) },
-                            label = { Text(label, maxLines = 1) }
-                        )
-                    }
-                }
             }
 
             Button(
                 onClick = {
                     PlayerActivity.launch(
                         context,
-                        selectedVariant.name,
-                        XtreamApi.movieUrl(selectedVariant.creds, selectedVariant.streamId, selectedVariant.extension)
+                        movie.name,
+                        XtreamApi.movieUrl(movie.creds, movie.streamId, movie.extension)
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White),
@@ -809,6 +751,7 @@ fun SeriesDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .tvCardFocus(RoundedCornerShape(8.dp))
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(NetflixCard)
                                 .clickable {
@@ -878,7 +821,7 @@ fun AccountScreen(
     ) {
         Text("Servidores y Catálogo", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Text(
-            "Canales: ${state.liveChannels.size} · Películas: ${state.vodGroups.size} (${state.vodMovies.size} fuentes) · Series: ${state.seriesList.size}",
+            "Canales: ${state.liveChannels.size} · Películas: ${state.vodMovies.size} · Series: ${state.seriesList.size}",
             color = Color.LightGray,
             fontSize = 13.sp
         )

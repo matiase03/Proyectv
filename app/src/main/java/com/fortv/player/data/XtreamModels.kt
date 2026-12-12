@@ -48,7 +48,9 @@ data class LiveChannel(
     val name: String,
     val iconUrl: String,
     val categoryId: String,
-    val creds: XtreamCredentials
+    val creds: XtreamCredentials,
+    val searchNorm: String = "",
+    val searchCompact: String = ""
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val uniqueKey: String get() = "${creds.id}_$streamId"
@@ -61,21 +63,13 @@ data class VodMovie(
     val categoryId: String,
     val rating: String,
     val extension: String,
-    val tmdbId: String = "",
-    val creds: XtreamCredentials
+    val creds: XtreamCredentials,
+    val searchNorm: String = "",
+    val searchCompact: String = ""
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val uniqueKey: String get() = "${creds.id}_$streamId"
 }
-
-data class VodGroup(
-    val key: String,
-    val displayName: String,
-    val iconUrl: String,
-    val rating: String,
-    val variants: List<VodMovie>,
-    val categoryKeys: Set<String>
-)
 
 data class VodDetails(
     val plot: String = "",
@@ -96,7 +90,9 @@ data class SeriesItem(
     val plot: String,
     val genre: String = "",
     val releaseDate: String = "",
-    val creds: XtreamCredentials
+    val creds: XtreamCredentials,
+    val searchNorm: String = "",
+    val searchCompact: String = ""
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val uniqueKey: String get() = "${creds.id}_$seriesId"
