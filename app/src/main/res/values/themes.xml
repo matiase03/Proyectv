@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.ForTVPlayer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0A0A0C</item>
+        <item name="android:statusBarColor">#0A0A0C</item>
+        <item name="android:navigationBarColor">#0A0A0C</item>
+    </style>
+
+    <style name="Theme.ForTVPlayer.Fullscreen" parent="Theme.ForTVPlayer">
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
