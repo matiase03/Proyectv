@@ -226,7 +226,7 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("FORTV", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, color = NetflixRed, letterSpacing = 3.sp)
+        Text("SABRI PLAYER", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = NetflixRed, letterSpacing = 2.sp)
         Spacer(Modifier.height(4.dp))
         Text("Películas, Series y TV en vivo al instante", fontSize = 14.sp, color = Color.Gray)
         Spacer(Modifier.height(24.dp))
@@ -304,11 +304,11 @@ fun TvSidebarMenu(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            "FORTV",
+            "SABRI PLAYER",
             color = NetflixRed,
-            fontSize = 24.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 2.sp,
+            letterSpacing = 1.5.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         )
         Spacer(Modifier.height(8.dp))
@@ -412,7 +412,6 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     if (isWideScreen) {
-        // Modo Android TV / Landscape: Menú lateral izquierdo fijo
         Row(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
             TvSidebarMenu(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) })
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -420,7 +419,6 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
             }
         }
     } else {
-        // Modo Celular vertical: Barra inferior
         Scaffold(
             containerColor = NetflixBg,
             bottomBar = { PhoneBottomBar(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) }) }
@@ -454,6 +452,15 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+
+        if (!state.error.isNullOrBlank() && state.activeTab != HomeTab.ACCOUNT) {
+            Text(
+                state.error,
+                color = Color(0xFFF87171),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
             )
         }
 

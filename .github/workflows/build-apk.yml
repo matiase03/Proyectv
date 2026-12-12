@@ -34,5 +34,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ForTVPlayer-debug-apk
+          name: SabriPlayer-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

@@ -1,5 +1,7 @@
 package com.fortv.player.data
 
+import android.util.JsonReader
+import android.util.JsonToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
@@ -7,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InputStreamReader
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -14,8 +17,8 @@ object XtreamApi {
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -35,6 +38,39 @@ object XtreamApi {
         httpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw Exception("HTTP ${res.code}")
             return res.body?.string() ?: throw Exception("Respuesta vacía del servidor")
+        }
+    }
+
+    private inline fun <T> streamJsonArray(url: String, crossinline block: (JsonReader) -> T): T {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "ForTVPlayer/1.0")
+            .build()
+        httpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw Exception("HTTP ${res.code}")
+            val body = res.body ?: throw Exception("Respuesta vacía del servidor")
+            JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
+                reader.isLenient = true
+                return block(reader)
+            }
+        }
+    }
+
+    private fun JsonReader.nextStringSafe(): String = when (peek()) {
+        JsonToken.STRING, JsonToken.NUMBER -> nextString()
+        JsonToken.BOOLEAN -> nextBoolean().toString()
+        else -> {
+            skipValue()
+            ""
+        }
+    }
+
+    private fun JsonReader.nextIntSafe(): Int = when (peek()) {
+        JsonToken.NUMBER -> nextInt()
+        JsonToken.STRING -> nextString().toIntOrNull() ?: 0
+        else -> {
+            skipValue()
+            0
         }
     }
 
@@ -83,52 +119,95 @@ object XtreamApi {
     }
 
     suspend fun getLiveStreams(creds: XtreamCredentials): List<LiveChannel> = withContext(Dispatchers.IO) {
-        val raw = fetchStringSync(buildApiUrl(creds, "get_live_streams"))
-        val arr = JSONArray(raw)
-        val list = ArrayList<LiveChannel>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val name = o.optString("name", "Canal")
-            val norm = SearchUtils.normalize(name)
-            list.add(
-                LiveChannel(
-                    streamId = o.optInt("stream_id", 0),
-                    name = name,
-                    iconUrl = o.optString("stream_icon", ""),
-                    categoryId = o.optString("category_id", ""),
-                    creds = creds,
-                    searchNorm = norm,
-                    searchCompact = norm.replace(" ", "")
+        streamJsonArray(buildApiUrl(creds, "get_live_streams")) { reader ->
+            val list = ArrayList<LiveChannel>(1024)
+            if (reader.peek() != JsonToken.BEGIN_ARRAY) return@streamJsonArray list
+            reader.beginArray()
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    continue
+                }
+                var streamId = 0
+                var name = "Canal"
+                var iconUrl = ""
+                var categoryId = ""
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    when (reader.nextName()) {
+                        "stream_id" -> streamId = reader.nextIntSafe()
+                        "name" -> name = reader.nextStringSafe().ifBlank { "Canal" }
+                        "stream_icon" -> iconUrl = reader.nextStringSafe()
+                        "category_id" -> categoryId = reader.nextStringSafe()
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                val norm = SearchUtils.normalize(name)
+                list.add(
+                    LiveChannel(
+                        streamId = streamId,
+                        name = name,
+                        iconUrl = iconUrl,
+                        categoryId = categoryId,
+                        creds = creds,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", "")
+                    )
                 )
-            )
+            }
+            reader.endArray()
+            list
         }
-        list
     }
 
     suspend fun getVodStreams(creds: XtreamCredentials): List<VodMovie> = withContext(Dispatchers.IO) {
-        val raw = fetchStringSync(buildApiUrl(creds, "get_vod_streams"))
-        val arr = JSONArray(raw)
-        val list = ArrayList<VodMovie>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val name = o.optString("name", "Película")
-            val norm = SearchUtils.normalize(name)
-            val ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
-            list.add(
-                VodMovie(
-                    streamId = o.optInt("stream_id", 0),
-                    name = name,
-                    iconUrl = o.optString("stream_icon", ""),
-                    categoryId = o.optString("category_id", ""),
-                    rating = o.optString("rating", ""),
-                    extension = ext,
-                    creds = creds,
-                    searchNorm = norm,
-                    searchCompact = norm.replace(" ", "")
+        streamJsonArray(buildApiUrl(creds, "get_vod_streams")) { reader ->
+            val list = ArrayList<VodMovie>(2048)
+            if (reader.peek() != JsonToken.BEGIN_ARRAY) return@streamJsonArray list
+            reader.beginArray()
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    continue
+                }
+                var streamId = 0
+                var name = "Película"
+                var iconUrl = ""
+                var categoryId = ""
+                var rating = ""
+                var extension = "mp4"
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    when (reader.nextName()) {
+                        "stream_id" -> streamId = reader.nextIntSafe()
+                        "name" -> name = reader.nextStringSafe().ifBlank { "Película" }
+                        "stream_icon" -> iconUrl = reader.nextStringSafe()
+                        "category_id" -> categoryId = reader.nextStringSafe()
+                        "rating" -> rating = reader.nextStringSafe()
+                        "container_extension" -> extension = reader.nextStringSafe().ifBlank { "mp4" }
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                val norm = SearchUtils.normalize(name)
+                list.add(
+                    VodMovie(
+                        streamId = streamId,
+                        name = name,
+                        iconUrl = iconUrl,
+                        categoryId = categoryId,
+                        rating = rating,
+                        extension = extension,
+                        creds = creds,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", "")
+                    )
                 )
-            )
+            }
+            reader.endArray()
+            list
         }
-        list
     }
 
     suspend fun getVodInfo(creds: XtreamCredentials, vodId: Int): VodDetails = withContext(Dispatchers.IO) {
@@ -149,30 +228,58 @@ object XtreamApi {
     }
 
     suspend fun getSeries(creds: XtreamCredentials): List<SeriesItem> = withContext(Dispatchers.IO) {
-        val raw = fetchStringSync(buildApiUrl(creds, "get_series"))
-        val arr = JSONArray(raw)
-        val list = ArrayList<SeriesItem>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val name = o.optString("name", "Serie")
-            val norm = SearchUtils.normalize(name)
-            list.add(
-                SeriesItem(
-                    seriesId = o.optInt("series_id", 0),
-                    name = name,
-                    coverUrl = o.optString("cover", ""),
-                    categoryId = o.optString("category_id", ""),
-                    rating = o.optString("rating", ""),
-                    plot = o.optString("plot", ""),
-                    genre = o.optString("genre", ""),
-                    releaseDate = o.optString("releaseDate", ""),
-                    creds = creds,
-                    searchNorm = norm,
-                    searchCompact = norm.replace(" ", "")
+        streamJsonArray(buildApiUrl(creds, "get_series")) { reader ->
+            val list = ArrayList<SeriesItem>(1024)
+            if (reader.peek() != JsonToken.BEGIN_ARRAY) return@streamJsonArray list
+            reader.beginArray()
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    continue
+                }
+                var seriesId = 0
+                var name = "Serie"
+                var coverUrl = ""
+                var categoryId = ""
+                var rating = ""
+                var plot = ""
+                var genre = ""
+                var releaseDate = ""
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    when (reader.nextName()) {
+                        "series_id" -> seriesId = reader.nextIntSafe()
+                        "name" -> name = reader.nextStringSafe().ifBlank { "Serie" }
+                        "cover" -> coverUrl = reader.nextStringSafe()
+                        "category_id" -> categoryId = reader.nextStringSafe()
+                        "rating" -> rating = reader.nextStringSafe()
+                        "plot" -> plot = reader.nextStringSafe()
+                        "genre" -> genre = reader.nextStringSafe()
+                        "releaseDate" -> releaseDate = reader.nextStringSafe()
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                val norm = SearchUtils.normalize(name)
+                list.add(
+                    SeriesItem(
+                        seriesId = seriesId,
+                        name = name,
+                        coverUrl = coverUrl,
+                        categoryId = categoryId,
+                        rating = rating,
+                        plot = plot,
+                        genre = genre,
+                        releaseDate = releaseDate,
+                        creds = creds,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", "")
+                    )
                 )
-            )
+            }
+            reader.endArray()
+            list
         }
-        list
     }
 
     suspend fun getSeriesInfo(creds: XtreamCredentials, seriesId: Int): SeriesDetails = withContext(Dispatchers.IO) {

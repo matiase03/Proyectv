@@ -160,12 +160,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val vodJob = async {
                 val cats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val movies = activeCreds.map { async { runCatching { XtreamApi.getVodStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val movies = activeCreds.map { async { XtreamApi.getVodStreams(it) } }.awaitAll().flatten()
                 val sections = withContext(Dispatchers.Default) {
-                    cats.take(6).mapNotNull { cat ->
-                        val list = movies.filter { it.categoryKey == cat.uniqueKey }.take(15)
-                        if (list.isNotEmpty()) HomeSection(cat, list) else null
-                    }
+                    val byCat = movies.groupBy { it.categoryKey }
+                    cats.mapNotNull { cat ->
+                        val list = byCat[cat.uniqueKey]?.take(15)
+                        if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
+                    }.take(12)
                 }
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -196,7 +197,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            awaitAll(vodJob, seriesJob, liveJob)
+            try {
+                awaitAll(vodJob, seriesJob, liveJob)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = "Error cargando catálogo: ${e.message}"
+                )
+            }
             _uiState.value = _uiState.value.copy(isLoading = false)
             scheduleFilter(immediate = true)
         }

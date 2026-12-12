@@ -1,7 +1,6 @@
 package com.fortv.player.data
 
 object SearchUtils {
-    // Normalización ultra-rápida en una sola pasada (sin Regex ni Normalizer para no trabar Android TV)
     fun normalize(input: String): String {
         val sb = StringBuilder(input.length)
         var lastWasSpace = true
