@@ -4,11 +4,14 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fortv.player.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class HomeTab(val label: String) {
     HOME("Inicio"),
@@ -22,22 +25,25 @@ data class MainUiState(
     val isLoggedIn: Boolean = false,
     val isLoading: Boolean = false,
     val error: String? = null,
-    val credentials: XtreamCredentials? = null,
-    val userInfo: UserInfo? = null,
+    val addServerError: String? = null,
+    val isAddingServer: Boolean = false,
+    val connectedServers: List<ConnectedServer> = emptyList(),
     val activeTab: HomeTab = HomeTab.HOME,
     val searchQuery: String = "",
-    val selectedCategoryId: String = "ALL",
+    val selectedCategoryKey: String = "ALL",
 
     val liveCategories: List<CategoryItem> = emptyList(),
     val liveChannels: List<LiveChannel> = emptyList(),
 
     val vodCategories: List<CategoryItem> = emptyList(),
     val vodMovies: List<VodMovie> = emptyList(),
+    val vodGroups: List<VodGroup> = emptyList(),
 
     val seriesCategories: List<CategoryItem> = emptyList(),
     val seriesList: List<SeriesItem> = emptyList(),
 
-    val selectedMovie: VodMovie? = null,
+    val selectedMovieGroup: VodGroup? = null,
+    val selectedVariant: VodMovie? = null,
     val movieDetails: VodDetails? = null,
     val isLoadingMovieDetails: Boolean = false,
 
@@ -52,28 +58,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
-        val saved = prefs.getCredentials()
-        if (saved != null) {
-            login(saved.serverUrl, saved.username, saved.password)
+        val saved = prefs.getServers()
+        if (saved.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(isLoggedIn = true)
+            loadAllServers(saved)
         }
     }
 
-    fun getDefaultServer(): String = prefs.getLastServer()
+    fun getDefaultServer(): String = prefs.getDefaultServer()
 
-    fun login(serverUrl: String, username: String, password: String) {
+    fun loginFirstServer(serverUrl: String, username: String, password: String) {
         val creds = XtreamCredentials(serverUrl, username, password)
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             try {
-                val userInfo = XtreamApi.authenticate(creds)
-                prefs.saveCredentials(creds)
-                _uiState.value = _uiState.value.copy(
-                    isLoggedIn = true,
-                    credentials = creds,
-                    userInfo = userInfo,
-                    error = null
-                )
-                loadAllContent(creds)
+                XtreamApi.authenticate(creds)
+                val list = listOf(creds)
+                prefs.saveServers(list)
+                _uiState.value = _uiState.value.copy(isLoggedIn = true, error = null)
+                loadAllServers(list)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -83,65 +86,139 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun loadAllContent(creds: XtreamCredentials) {
+    fun addServer(serverUrl: String, username: String, password: String, onSuccess: () -> Unit) {
+        val creds = XtreamCredentials(serverUrl, username, password)
+        val existing = prefs.getServers()
+        if (existing.any { it.id == creds.id }) {
+            _uiState.value = _uiState.value.copy(addServerError = "Ese servidor y usuario ya están agregados")
+            return
+        }
+        _uiState.value = _uiState.value.copy(isAddingServer = true, addServerError = null)
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                val liveCatsDef = async { XtreamApi.getLiveCategories(creds) }
-                val liveStreamsDef = async { XtreamApi.getLiveStreams(creds) }
-                val vodCatsDef = async { XtreamApi.getVodCategories(creds) }
-                val vodStreamsDef = async { XtreamApi.getVodStreams(creds) }
-                val seriesCatsDef = async { XtreamApi.getSeriesCategories(creds) }
-                val seriesListDef = async { XtreamApi.getSeries(creds) }
-
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    liveCategories = liveCatsDef.await(),
-                    liveChannels = liveStreamsDef.await(),
-                    vodCategories = vodCatsDef.await(),
-                    vodMovies = vodStreamsDef.await(),
-                    seriesCategories = seriesCatsDef.await(),
-                    seriesList = seriesListDef.await()
-                )
+                XtreamApi.authenticate(creds)
+                val updated = existing + creds
+                prefs.saveServers(updated)
+                _uiState.value = _uiState.value.copy(isAddingServer = false, addServerError = null)
+                onSuccess()
+                loadAllServers(updated)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = "Error cargando catálogo: ${e.message}"
+                    isAddingServer = false,
+                    addServerError = e.message ?: "No se pudo conectar al servidor"
                 )
             }
         }
     }
 
+    fun clearAddServerError() {
+        _uiState.value = _uiState.value.copy(addServerError = null)
+    }
+
+    fun removeServer(serverId: String) {
+        val updated = prefs.getServers().filterNot { it.id == serverId }
+        if (updated.isEmpty()) {
+            logout()
+        } else {
+            prefs.saveServers(updated)
+            loadAllServers(updated)
+        }
+    }
+
+    private fun loadAllServers(servers: List<XtreamCredentials>) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val results = servers.map { creds ->
+                async {
+                    try {
+                        val infoDef = async { XtreamApi.authenticate(creds) }
+                        val liveCatsDef = async { XtreamApi.getLiveCategories(creds) }
+                        val liveStreamsDef = async { XtreamApi.getLiveStreams(creds) }
+                        val vodCatsDef = async { XtreamApi.getVodCategories(creds) }
+                        val vodStreamsDef = async { XtreamApi.getVodStreams(creds) }
+                        val seriesCatsDef = async { XtreamApi.getSeriesCategories(creds) }
+                        val seriesListDef = async { XtreamApi.getSeries(creds) }
+
+                        ServerLoadResult(
+                            server = ConnectedServer(creds = creds, userInfo = infoDef.await()),
+                            liveCats = liveCatsDef.await(),
+                            liveStreams = liveStreamsDef.await(),
+                            vodCats = vodCatsDef.await(),
+                            vodStreams = vodStreamsDef.await(),
+                            seriesCats = seriesCatsDef.await(),
+                            seriesList = seriesListDef.await()
+                        )
+                    } catch (e: Exception) {
+                        ServerLoadResult(
+                            server = ConnectedServer(creds = creds, error = e.message ?: "Error de conexión")
+                        )
+                    }
+                }
+            }.awaitAll()
+
+            val allVod = results.flatMap { it.vodStreams }
+            val grouped = withContext(Dispatchers.Default) {
+                CatalogUtils.groupMovies(allVod)
+            }
+
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                connectedServers = results.map { it.server },
+                liveCategories = results.flatMap { it.liveCats },
+                liveChannels = results.flatMap { it.liveStreams },
+                vodCategories = results.flatMap { it.vodCats },
+                vodMovies = allVod,
+                vodGroups = grouped,
+                seriesCategories = results.flatMap { it.seriesCats },
+                seriesList = results.flatMap { it.seriesList }
+            )
+        }
+    }
+
     fun refresh() {
-        _uiState.value.credentials?.let { loadAllContent(it) }
+        val servers = prefs.getServers()
+        if (servers.isNotEmpty()) loadAllServers(servers)
     }
 
     fun selectTab(tab: HomeTab) {
         _uiState.value = _uiState.value.copy(
             activeTab = tab,
-            selectedCategoryId = "ALL",
+            selectedCategoryKey = "ALL",
             searchQuery = ""
         )
     }
 
-    fun setCategory(categoryId: String) {
-        _uiState.value = _uiState.value.copy(selectedCategoryId = categoryId)
+    fun setCategory(categoryKey: String) {
+        _uiState.value = _uiState.value.copy(selectedCategoryKey = categoryKey)
     }
 
     fun setSearch(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
     }
 
-    fun openMovie(movie: VodMovie) {
-        val creds = _uiState.value.credentials ?: return
+    fun openMovieGroup(group: VodGroup) {
+        val firstVariant = group.variants.firstOrNull() ?: return
         _uiState.value = _uiState.value.copy(
-            selectedMovie = movie,
+            selectedMovieGroup = group,
+            selectedVariant = firstVariant,
             movieDetails = null,
             isLoadingMovieDetails = true
         )
+        fetchMovieDetails(firstVariant)
+    }
+
+    fun selectMovieVariant(variant: VodMovie) {
+        _uiState.value = _uiState.value.copy(
+            selectedVariant = variant,
+            isLoadingMovieDetails = true
+        )
+        fetchMovieDetails(variant)
+    }
+
+    private fun fetchMovieDetails(movie: VodMovie) {
         viewModelScope.launch {
             try {
-                val details = XtreamApi.getVodInfo(creds, movie.streamId)
+                val details = XtreamApi.getVodInfo(movie.creds, movie.streamId)
                 _uiState.value = _uiState.value.copy(
                     movieDetails = details,
                     isLoadingMovieDetails = false
@@ -156,11 +233,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeMovie() {
-        _uiState.value = _uiState.value.copy(selectedMovie = null, movieDetails = null)
+        _uiState.value = _uiState.value.copy(
+            selectedMovieGroup = null,
+            selectedVariant = null,
+            movieDetails = null
+        )
     }
 
     fun openSeries(series: SeriesItem) {
-        val creds = _uiState.value.credentials ?: return
         _uiState.value = _uiState.value.copy(
             selectedSeries = series,
             seriesDetails = null,
@@ -168,7 +248,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             try {
-                val details = XtreamApi.getSeriesInfo(creds, series.seriesId)
+                val details = XtreamApi.getSeriesInfo(series.creds, series.seriesId)
                 _uiState.value = _uiState.value.copy(
                     seriesDetails = details,
                     isLoadingSeriesDetails = false
@@ -190,4 +270,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.clear()
         _uiState.value = MainUiState()
     }
+
+    private data class ServerLoadResult(
+        val server: ConnectedServer,
+        val liveCats: List<CategoryItem> = emptyList(),
+        val liveStreams: List<LiveChannel> = emptyList(),
+        val vodCats: List<CategoryItem> = emptyList(),
+        val vodStreams: List<VodMovie> = emptyList(),
+        val seriesCats: List<CategoryItem> = emptyList(),
+        val seriesList: List<SeriesItem> = emptyList()
+    )
 }

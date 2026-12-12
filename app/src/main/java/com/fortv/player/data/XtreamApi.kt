@@ -55,15 +55,15 @@ object XtreamApi {
     }
 
     suspend fun getLiveCategories(creds: XtreamCredentials): List<CategoryItem> =
-        parseCategories(fetchString(buildApiUrl(creds, "get_live_categories")))
+        parseCategories(fetchString(buildApiUrl(creds, "get_live_categories")), creds.id)
 
     suspend fun getVodCategories(creds: XtreamCredentials): List<CategoryItem> =
-        parseCategories(fetchString(buildApiUrl(creds, "get_vod_categories")))
+        parseCategories(fetchString(buildApiUrl(creds, "get_vod_categories")), creds.id)
 
     suspend fun getSeriesCategories(creds: XtreamCredentials): List<CategoryItem> =
-        parseCategories(fetchString(buildApiUrl(creds, "get_series_categories")))
+        parseCategories(fetchString(buildApiUrl(creds, "get_series_categories")), creds.id)
 
-    private fun parseCategories(raw: String): List<CategoryItem> {
+    private fun parseCategories(raw: String, serverId: String): List<CategoryItem> {
         val arr = JSONArray(raw)
         val list = ArrayList<CategoryItem>(arr.length())
         for (i in 0 until arr.length()) {
@@ -71,7 +71,8 @@ object XtreamApi {
             list.add(
                 CategoryItem(
                     id = o.optString("category_id", ""),
-                    name = o.optString("category_name", "Sin categoría")
+                    name = o.optString("category_name", "Sin categoría"),
+                    serverId = serverId
                 )
             )
         }
@@ -89,7 +90,8 @@ object XtreamApi {
                     streamId = o.optInt("stream_id", 0),
                     name = o.optString("name", "Canal"),
                     iconUrl = o.optString("stream_icon", ""),
-                    categoryId = o.optString("category_id", "")
+                    categoryId = o.optString("category_id", ""),
+                    creds = creds
                 )
             )
         }
@@ -103,6 +105,7 @@ object XtreamApi {
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
+            val tmdb = o.optString("tmdb_id", "").ifBlank { o.optString("tmdb", "") }
             list.add(
                 VodMovie(
                     streamId = o.optInt("stream_id", 0),
@@ -110,7 +113,9 @@ object XtreamApi {
                     iconUrl = o.optString("stream_icon", ""),
                     categoryId = o.optString("category_id", ""),
                     rating = o.optString("rating", ""),
-                    extension = ext
+                    extension = ext,
+                    tmdbId = if (tmdb == "null") "" else tmdb,
+                    creds = creds
                 )
             )
         }
@@ -149,7 +154,8 @@ object XtreamApi {
                     rating = o.optString("rating", ""),
                     plot = o.optString("plot", ""),
                     genre = o.optString("genre", ""),
-                    releaseDate = o.optString("releaseDate", "")
+                    releaseDate = o.optString("releaseDate", ""),
+                    creds = creds
                 )
             )
         }

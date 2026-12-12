@@ -124,10 +124,10 @@ class PlayerActivity : ComponentActivity() {
     private fun initPlayer(url: String) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000, // minBufferMs
-                45_000, // maxBufferMs
-                500,    // bufferForPlaybackMs (arranque instantáneo)
-                1_500   // bufferForPlaybackAfterRebufferMs
+                15_000,
+                45_000,
+                500,
+                1_500
             )
             .setBackBuffer(5_000, true)
             .build()

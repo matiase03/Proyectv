@@ -1,5 +1,7 @@
 package com.fortv.player.data
 
+import java.net.URI
+
 data class XtreamCredentials(
     val serverUrl: String,
     val username: String,
@@ -7,6 +9,16 @@ data class XtreamCredentials(
 ) {
     val cleanServer: String
         get() = serverUrl.trim().trimEnd('/')
+
+    val id: String
+        get() = "${cleanServer.lowercase()}|${username.trim()}"
+
+    val hostLabel: String
+        get() = try {
+            URI(cleanServer).host ?: cleanServer
+        } catch (_: Exception) {
+            cleanServer
+        }
 }
 
 data class UserInfo(
@@ -17,17 +29,30 @@ data class UserInfo(
     val activeCons: String
 )
 
+data class ConnectedServer(
+    val creds: XtreamCredentials,
+    val userInfo: UserInfo? = null,
+    val error: String? = null
+)
+
 data class CategoryItem(
     val id: String,
-    val name: String
-)
+    val name: String,
+    val serverId: String
+) {
+    val uniqueKey: String get() = "${serverId}_$id"
+}
 
 data class LiveChannel(
     val streamId: Int,
     val name: String,
     val iconUrl: String,
-    val categoryId: String
-)
+    val categoryId: String,
+    val creds: XtreamCredentials
+) {
+    val categoryKey: String get() = "${creds.id}_$categoryId"
+    val uniqueKey: String get() = "${creds.id}_$streamId"
+}
 
 data class VodMovie(
     val streamId: Int,
@@ -35,7 +60,21 @@ data class VodMovie(
     val iconUrl: String,
     val categoryId: String,
     val rating: String,
-    val extension: String
+    val extension: String,
+    val tmdbId: String = "",
+    val creds: XtreamCredentials
+) {
+    val categoryKey: String get() = "${creds.id}_$categoryId"
+    val uniqueKey: String get() = "${creds.id}_$streamId"
+}
+
+data class VodGroup(
+    val key: String,
+    val displayName: String,
+    val iconUrl: String,
+    val rating: String,
+    val variants: List<VodMovie>,
+    val categoryKeys: Set<String>
 )
 
 data class VodDetails(
@@ -56,8 +95,12 @@ data class SeriesItem(
     val rating: String,
     val plot: String,
     val genre: String = "",
-    val releaseDate: String = ""
-)
+    val releaseDate: String = "",
+    val creds: XtreamCredentials
+) {
+    val categoryKey: String get() = "${creds.id}_$categoryId"
+    val uniqueKey: String get() = "${creds.id}_$seriesId"
+}
 
 data class SeriesDetails(
     val backdropUrl: String = "",

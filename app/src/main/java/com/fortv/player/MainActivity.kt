@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ForTVApp(vm: MainViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
+    val vodCategoryMap = remember(state.vodCategories) {
+        state.vodCategories.associate { it.uniqueKey to it.name }
+    }
 
     when {
         !state.isLoggedIn -> {
@@ -73,15 +76,18 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 defaultServer = vm.getDefaultServer(),
                 isLoading = state.isLoading,
                 error = state.error,
-                onLogin = { s, u, p -> vm.login(s, u, p) }
+                onLogin = { s, u, p -> vm.loginFirstServer(s, u, p) }
             )
         }
-        state.selectedMovie != null -> {
+        state.selectedMovieGroup != null && state.selectedVariant != null -> {
             MovieDetailScreen(
-                movie = state.selectedMovie!!,
+                group = state.selectedMovieGroup!!,
+                selectedVariant = state.selectedVariant!!,
+                categoryMap = vodCategoryMap,
+                showServerTag = state.connectedServers.size > 1,
                 details = state.movieDetails,
                 isLoading = state.isLoadingMovieDetails,
-                creds = state.credentials!!,
+                onSelectVariant = { vm.selectMovieVariant(it) },
                 onBack = { vm.closeMovie() }
             )
         }
@@ -90,7 +96,6 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 series = state.selectedSeries!!,
                 details = state.seriesDetails,
                 isLoading = state.isLoadingSeriesDetails,
-                creds = state.credentials!!,
                 onBack = { vm.closeSeries() }
             )
         }
@@ -174,7 +179,6 @@ fun LoginScreen(
 @Composable
 fun HomeScreen(state: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
-    val creds = state.credentials ?: return
 
     Scaffold(
         containerColor = NetflixBg,
@@ -235,17 +239,17 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             CategoryBar(
                                 categories = state.liveCategories,
-                                selectedId = state.selectedCategoryId,
+                                selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
-                            val filtered = remember(state.liveChannels, state.selectedCategoryId, state.searchQuery) {
+                            val filtered = remember(state.liveChannels, state.selectedCategoryKey, state.searchQuery) {
                                 state.liveChannels.filter { ch ->
-                                    (state.selectedCategoryId == "ALL" || ch.categoryId == state.selectedCategoryId) &&
-                                        (state.searchQuery.isBlank() || ch.name.contains(state.searchQuery, ignoreCase = true))
+                                    (state.selectedCategoryKey == "ALL" || ch.categoryKey == state.selectedCategoryKey) &&
+                                        CatalogUtils.matchesSearch(ch.name, state.searchQuery)
                                 }
                             }
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(filtered, key = { it.streamId }) { ch ->
+                                items(filtered, key = { it.uniqueKey }) { ch ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -255,8 +259,8 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                                 PlayerActivity.launch(
                                                     context,
                                                     ch.name,
-                                                    XtreamApi.liveHlsUrl(creds, ch.streamId),
-                                                    XtreamApi.liveTsUrl(creds, ch.streamId)
+                                                    XtreamApi.liveHlsUrl(ch.creds, ch.streamId),
+                                                    XtreamApi.liveTsUrl(ch.creds, ch.streamId)
                                                 )
                                             }
                                             .padding(12.dp),
@@ -272,14 +276,23 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                             contentScale = ContentScale.Fit
                                         )
                                         Spacer(Modifier.width(12.dp))
-                                        Text(
-                                            ch.name,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                ch.name,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (state.connectedServers.size > 1) {
+                                                Text(
+                                                    ch.creds.hostLabel,
+                                                    color = Color.Gray,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                         Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NetflixRed)
                                     }
                                 }
@@ -291,13 +304,13 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             CategoryBar(
                                 categories = state.vodCategories,
-                                selectedId = state.selectedCategoryId,
+                                selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
-                            val filtered = remember(state.vodMovies, state.selectedCategoryId, state.searchQuery) {
-                                state.vodMovies.filter { m ->
-                                    (state.selectedCategoryId == "ALL" || m.categoryId == state.selectedCategoryId) &&
-                                        (state.searchQuery.isBlank() || m.name.contains(state.searchQuery, ignoreCase = true))
+                            val filtered = remember(state.vodGroups, state.selectedCategoryKey, state.searchQuery) {
+                                state.vodGroups.filter { g ->
+                                    (state.selectedCategoryKey == "ALL" || state.selectedCategoryKey in g.categoryKeys) &&
+                                        CatalogUtils.matchesSearch(g.displayName, state.searchQuery)
                                 }
                             }
                             LazyVerticalGrid(
@@ -305,12 +318,13 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(filtered, key = { it.streamId }) { movie ->
+                                items(filtered, key = { it.key }) { group ->
                                     PosterCard(
-                                        title = movie.name,
-                                        imageUrl = movie.iconUrl,
-                                        rating = movie.rating,
-                                        onClick = { vm.openMovie(movie) }
+                                        title = group.displayName,
+                                        imageUrl = group.iconUrl,
+                                        rating = group.rating,
+                                        sourcesCount = group.variants.size,
+                                        onClick = { vm.openMovieGroup(group) }
                                     )
                                 }
                             }
@@ -321,13 +335,13 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             CategoryBar(
                                 categories = state.seriesCategories,
-                                selectedId = state.selectedCategoryId,
+                                selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
-                            val filtered = remember(state.seriesList, state.selectedCategoryId, state.searchQuery) {
+                            val filtered = remember(state.seriesList, state.selectedCategoryKey, state.searchQuery) {
                                 state.seriesList.filter { s ->
-                                    (state.selectedCategoryId == "ALL" || s.categoryId == state.selectedCategoryId) &&
-                                        (state.searchQuery.isBlank() || s.name.contains(state.searchQuery, ignoreCase = true))
+                                    (state.selectedCategoryKey == "ALL" || s.categoryKey == state.selectedCategoryKey) &&
+                                        CatalogUtils.matchesSearch(s.name, state.searchQuery)
                                 }
                             }
                             LazyVerticalGrid(
@@ -335,7 +349,7 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(filtered, key = { it.seriesId }) { series ->
+                                items(filtered, key = { it.uniqueKey }) { series ->
                                     PosterCard(
                                         title = series.name,
                                         imageUrl = series.coverUrl,
@@ -348,7 +362,14 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
                     }
 
                     HomeTab.ACCOUNT -> {
-                        AccountScreen(state = state, onRefresh = { vm.refresh() }, onLogout = { vm.logout() })
+                        AccountScreen(
+                            state = state,
+                            onRefresh = { vm.refresh() },
+                            onAddServer = { s, u, p, onDone -> vm.addServer(s, u, p, onDone) },
+                            onClearAddError = { vm.clearAddServerError() },
+                            onRemoveServer = { vm.removeServer(it) },
+                            onLogout = { vm.logout() }
+                        )
                     }
                 }
             }
@@ -359,16 +380,16 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
 @Composable
 fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
-    val creds = state.credentials ?: return
-    val featuredMovie = remember(state.vodMovies) {
-        state.vodMovies.firstOrNull { it.iconUrl.isNotBlank() }
+    val featuredGroup = remember(state.vodGroups) {
+        state.vodGroups.firstOrNull { it.iconUrl.isNotBlank() }
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        if (featuredMovie != null) {
+        if (featuredGroup != null) {
+            val featuredVariant = featuredGroup.variants.first()
             item {
                 Box(
                     modifier = Modifier
@@ -376,8 +397,8 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         .height(380.dp)
                 ) {
                     AsyncImage(
-                        model = featuredMovie.iconUrl,
-                        contentDescription = featuredMovie.name,
+                        model = featuredGroup.iconUrl,
+                        contentDescription = featuredGroup.displayName,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -404,7 +425,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            featuredMovie.name,
+                            featuredGroup.displayName,
                             color = Color.White,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -417,8 +438,8 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 onClick = {
                                     PlayerActivity.launch(
                                         context,
-                                        featuredMovie.name,
-                                        XtreamApi.movieUrl(creds, featuredMovie.streamId, featuredMovie.extension)
+                                        featuredGroup.displayName,
+                                        XtreamApi.movieUrl(featuredVariant.creds, featuredVariant.streamId, featuredVariant.extension)
                                     )
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White)
@@ -427,7 +448,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 Spacer(Modifier.width(4.dp))
                                 Text("Reproducir", color = Color.Black, fontWeight = FontWeight.Bold)
                             }
-                            OutlinedButton(onClick = { vm.openMovie(featuredMovie) }) {
+                            OutlinedButton(onClick = { vm.openMovieGroup(featuredGroup) }) {
                                 Icon(Icons.Default.Info, contentDescription = null, tint = Color.White)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Más info", color = Color.White)
@@ -438,11 +459,10 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             }
         }
 
-        // Carruseles de Películas por categoría (primeras 5 categorías con contenido)
-        val movieCats = state.vodCategories.take(5)
-        items(movieCats, key = { "vod_${it.id}" }) { cat ->
-            val itemsInCat = remember(state.vodMovies, cat.id) {
-                state.vodMovies.filter { it.categoryId == cat.id }.take(20)
+        val movieCats = state.vodCategories.take(6)
+        items(movieCats, key = { "vod_${it.uniqueKey}" }) { cat ->
+            val itemsInCat = remember(state.vodGroups, cat.uniqueKey) {
+                state.vodGroups.filter { cat.uniqueKey in it.categoryKeys }.take(20)
             }
             if (itemsInCat.isNotEmpty()) {
                 Column {
@@ -457,13 +477,14 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(itemsInCat, key = { it.streamId }) { movie ->
+                        items(itemsInCat, key = { it.key }) { group ->
                             Box(modifier = Modifier.width(120.dp)) {
                                 PosterCard(
-                                    title = movie.name,
-                                    imageUrl = movie.iconUrl,
-                                    rating = movie.rating,
-                                    onClick = { vm.openMovie(movie) }
+                                    title = group.displayName,
+                                    imageUrl = group.iconUrl,
+                                    rating = group.rating,
+                                    sourcesCount = group.variants.size,
+                                    onClick = { vm.openMovieGroup(group) }
                                 )
                             }
                         }
@@ -472,7 +493,6 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             }
         }
 
-        // Carrusel de Series populares
         if (state.seriesList.isNotEmpty()) {
             item {
                 Column {
@@ -487,7 +507,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(state.seriesList.take(25), key = { it.seriesId }) { series ->
+                        items(state.seriesList.take(25), key = { it.uniqueKey }) { series ->
                             Box(modifier = Modifier.width(120.dp)) {
                                 PosterCard(
                                     title = series.name,
@@ -509,7 +529,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
 @Composable
 fun CategoryBar(
     categories: List<CategoryItem>,
-    selectedId: String,
+    selectedKey: String,
     onSelect: (String) -> Unit
 ) {
     LazyRow(
@@ -518,15 +538,15 @@ fun CategoryBar(
     ) {
         item {
             FilterChip(
-                selected = selectedId == "ALL",
+                selected = selectedKey == "ALL",
                 onClick = { onSelect("ALL") },
                 label = { Text("Todas") }
             )
         }
-        items(categories, key = { it.id }) { cat ->
+        items(categories, key = { it.uniqueKey }) { cat ->
             FilterChip(
-                selected = selectedId == cat.id,
-                onClick = { onSelect(cat.id) },
+                selected = selectedKey == cat.uniqueKey,
+                onClick = { onSelect(cat.uniqueKey) },
                 label = { Text(cat.name, maxLines = 1) }
             )
         }
@@ -534,7 +554,13 @@ fun CategoryBar(
 }
 
 @Composable
-fun PosterCard(title: String, imageUrl: String, rating: String = "", onClick: () -> Unit) {
+fun PosterCard(
+    title: String,
+    imageUrl: String,
+    rating: String = "",
+    sourcesCount: Int = 1,
+    onClick: () -> Unit
+) {
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -565,6 +591,20 @@ fun PosterCard(title: String, imageUrl: String, rating: String = "", onClick: ()
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
+            if (sourcesCount > 1) {
+                Text(
+                    text = "$sourcesCount opc.",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCCE50914))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
         }
         Text(
             text = title,
@@ -579,14 +619,17 @@ fun PosterCard(title: String, imageUrl: String, rating: String = "", onClick: ()
 
 @Composable
 fun MovieDetailScreen(
-    movie: VodMovie,
+    group: VodGroup,
+    selectedVariant: VodMovie,
+    categoryMap: Map<String, String>,
+    showServerTag: Boolean,
     details: VodDetails?,
     isLoading: Boolean,
-    creds: XtreamCredentials,
+    onSelectVariant: (VodMovie) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: movie.iconUrl
+    val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: group.iconUrl
 
     Column(
         modifier = Modifier
@@ -601,7 +644,7 @@ fun MovieDetailScreen(
         ) {
             AsyncImage(
                 model = heroImage,
-                contentDescription = movie.name,
+                contentDescription = group.displayName,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -621,23 +664,46 @@ fun MovieDetailScreen(
         }
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(movie.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(group.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
             val metaParts = listOfNotNull(
                 details?.releaseDate?.takeIf { it.isNotBlank() },
                 details?.duration?.takeIf { it.isNotBlank() },
-                movie.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
+                group.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
             )
             if (metaParts.isNotEmpty()) {
                 Text(metaParts.joinToString("  •  "), color = Color.LightGray, fontSize = 13.sp)
+            }
+
+            if (group.variants.size > 1) {
+                Text(
+                    "Elegí idioma / fuente (${group.variants.size} disponibles):",
+                    color = Color.LightGray,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(group.variants, key = { it.uniqueKey }) { variant ->
+                        val label = CatalogUtils.extractVariantLabel(
+                            variant,
+                            categoryMap[variant.categoryKey],
+                            showServerTag
+                        )
+                        FilterChip(
+                            selected = variant.uniqueKey == selectedVariant.uniqueKey,
+                            onClick = { onSelectVariant(variant) },
+                            label = { Text(label, maxLines = 1) }
+                        )
+                    }
+                }
             }
 
             Button(
                 onClick = {
                     PlayerActivity.launch(
                         context,
-                        movie.name,
-                        XtreamApi.movieUrl(creds, movie.streamId, movie.extension)
+                        selectedVariant.name,
+                        XtreamApi.movieUrl(selectedVariant.creds, selectedVariant.streamId, selectedVariant.extension)
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White),
@@ -673,7 +739,6 @@ fun SeriesDetailScreen(
     series: SeriesItem,
     details: SeriesDetails?,
     isLoading: Boolean,
-    creds: XtreamCredentials,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -750,7 +815,7 @@ fun SeriesDetailScreen(
                                     PlayerActivity.launch(
                                         context,
                                         "${series.name} - T${ep.season}E${ep.episodeNum}",
-                                        XtreamApi.seriesUrl(creds, ep.id, ep.extension)
+                                        XtreamApi.seriesUrl(series.creds, ep.id, ep.extension)
                                     )
                                 }
                                 .padding(10.dp),
@@ -795,34 +860,144 @@ fun SeriesDetailScreen(
 }
 
 @Composable
-fun AccountScreen(state: MainUiState, onRefresh: () -> Unit, onLogout: () -> Unit) {
+fun AccountScreen(
+    state: MainUiState,
+    onRefresh: () -> Unit,
+    onAddServer: (String, String, String, () -> Unit) -> Unit,
+    onClearAddError: () -> Unit,
+    onRemoveServer: (String) -> Unit,
+    onLogout: () -> Unit
+) {
+    var showAddDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Información de Cuenta", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Card(colors = CardDefaults.cardColors(containerColor = NetflixCard), modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Servidor: ${state.credentials?.cleanServer ?: "-"}", color = Color.White)
-                Text("Usuario: ${state.userInfo?.username ?: "-"}", color = Color.White)
-                Text("Estado: ${state.userInfo?.status ?: "-"}", color = Color(0xFF4ADE80))
-                Text("Conexiones: ${state.userInfo?.activeCons ?: "0"} / ${state.userInfo?.maxConnections ?: "1"}", color = Color.LightGray)
-                Text("Canales: ${state.liveChannels.size} · Películas: ${state.vodMovies.size} · Series: ${state.seriesList.size}", color = Color.LightGray)
+        Text("Servidores y Catálogo", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(
+            "Canales: ${state.liveChannels.size} · Películas: ${state.vodGroups.size} (${state.vodMovies.size} fuentes) · Series: ${state.seriesList.size}",
+            color = Color.LightGray,
+            fontSize = 13.sp
+        )
+
+        LazyColumn(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(state.connectedServers, key = { it.creds.id }) { srv ->
+                Card(colors = CardDefaults.cardColors(containerColor = NetflixCard), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(srv.creds.cleanServer, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Usuario: ${srv.creds.username}", color = Color.LightGray, fontSize = 12.sp)
+                            if (srv.userInfo != null) {
+                                Text(
+                                    "${srv.userInfo.status} · Conexiones: ${srv.userInfo.activeCons}/${srv.userInfo.maxConnections}",
+                                    color = Color(0xFF4ADE80),
+                                    fontSize = 12.sp
+                                )
+                            } else if (srv.error != null) {
+                                Text(srv.error, color = Color(0xFFF87171), fontSize = 12.sp)
+                            }
+                        }
+                        IconButton(onClick = { onRemoveServer(srv.creds.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Quitar servidor", tint = Color(0xFFF87171))
+                        }
+                    }
+                }
             }
         }
+
+        Button(
+            onClick = {
+                onClearAddError()
+                showAddDialog = true
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF27272A)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text("Agregar otro servidor Xtream", color = Color.White)
+        }
+
         Button(
             onClick = onRefresh,
             colors = ButtonDefaults.buttonColors(containerColor = NetflixRed),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.Refresh, contentDescription = null)
+            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
             Spacer(Modifier.width(8.dp))
-            Text("Actualizar catálogo", color = Color.White)
+            Text("Actualizar todo el catálogo", color = Color.White)
         }
+
         OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
-            Text("Cerrar sesión", color = Color(0xFFF87171))
+            Text("Cerrar todas las sesiones", color = Color(0xFFF87171))
         }
+    }
+
+    if (showAddDialog) {
+        var newServer by remember { mutableStateOf("http://") }
+        var newUser by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { if (!state.isAddingServer) showAddDialog = false },
+            containerColor = NetflixCard,
+            title = { Text("Sumar servidor Xtream", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newServer,
+                        onValueChange = { newServer = it },
+                        label = { Text("Servidor (ej. http://ejemplo.com:8080)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newUser,
+                        onValueChange = { newUser = it },
+                        label = { Text("Usuario") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it },
+                        label = { Text("Contraseña") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    if (!state.addServerError.isNullOrBlank()) {
+                        Text(state.addServerError, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !state.isAddingServer && newServer.isNotBlank() && newUser.isNotBlank() && newPass.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NetflixRed),
+                    onClick = {
+                        onAddServer(newServer, newUser, newPass) {
+                            showAddDialog = false
+                        }
+                    }
+                ) {
+                    Text(if (state.isAddingServer) "Conectando..." else "Agregar", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !state.isAddingServer,
+                    onClick = { showAddDialog = false }
+                ) {
+                    Text("Cancelar", color = Color.LightGray)
+                }
+            }
+        )
     }
 }
