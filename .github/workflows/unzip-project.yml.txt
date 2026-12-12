@@ -1,0 +1,39 @@
+name: Descomprimir Proyecto
+
+on:
+  push:
+    paths:
+      - 'ForTVPlayer-android.zip'
+  workflow_dispatch:
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PAT_TOKEN }}
+
+      - name: Descomprimir ZIP en la raíz
+        run: |
+          if [ -f "ForTVPlayer-android.zip" ]; then
+            unzip -o ForTVPlayer-android.zip -d .
+            rm -f ForTVPlayer-android.zip
+          else
+            echo "No se encontró ForTVPlayer-android.zip en la raíz"
+            exit 1
+          fi
+
+      - name: Commit y Push de los archivos descomprimidos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No hay cambios para commitear."
+          else
+            git commit -m "Descomprimir proyecto ForTVPlayer"
+            git push
+          fi
