@@ -141,7 +141,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
 
-            // 1. Autenticar rápido para mostrar la app y Cuenta enseguida
             val serverStates = servers.map { creds ->
                 async {
                     try {
@@ -159,13 +158,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (activeCreds.isEmpty()) return@launch
 
-            // 2. Cargar Películas, Series y TV en paralelo y actualizar apenas llega cada bloque
             val vodJob = async {
                 val cats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
                 val movies = activeCreds.map { async { runCatching { XtreamApi.getVodStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
                 val sections = withContext(Dispatchers.Default) {
                     cats.take(6).mapNotNull { cat ->
-                        val list = movies.filter { it.categoryKey == cat.uniqueKey }.take(20)
+                        val list = movies.filter { it.categoryKey == cat.uniqueKey }.take(15)
                         if (list.isNotEmpty()) HomeSection(cat, list) else null
                     }
                 }

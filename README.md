@@ -1,3 +1,3 @@
-# ForTV Player (Estilo Netflix + Multi-Xtream + Android TV + ExoPlayer Rápido)
+# ForTV Player (Android TV + Celular · Xtream Codes + ExoPlayer)
 
-App Android & Android TV (Kotlin + Jetpack Compose + Media3 ExoPlayer) con interfaz estilo Netflix para **Inicio, Películas, Series y TV en Vivo** desde uno o varios servidores **Xtream Codes** (`http://fortv.cc:8080` preconfigurado).
+App optimizada para **Android TV** (menú lateral estilo Netflix, foco visual de alto contraste para control remoto D-Pad, carga rápida de imágenes y listas) y compatible con celular.
