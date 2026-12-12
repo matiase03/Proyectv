@@ -220,8 +220,7 @@ class PlayerActivity : ComponentActivity() {
                 } else {
                     loadingSpinner.visibility = View.GONE
                     val detail = error.cause?.message?.take(120) ?: error.errorCodeName
-                    errorText.text = "No se pudo reproducir
-(${error.errorCodeName}: $detail)"
+                    errorText.text = "No se pudo reproducir\n(${error.errorCodeName}: $detail)"
                     errorBox.visibility = View.VISIBLE
                     retryBtn.requestFocus()
                 }
