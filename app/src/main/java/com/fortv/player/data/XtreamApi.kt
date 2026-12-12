@@ -33,7 +33,7 @@ object XtreamApi {
     private fun fetchStringSync(url: String): String {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "ForTVPlayer/1.0")
+            .header("User-Agent", "IPTVSmartersPlayer")
             .build()
         httpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw Exception("HTTP ${res.code}")
@@ -44,7 +44,7 @@ object XtreamApi {
     private inline fun <T> streamJsonArray(url: String, crossinline block: (JsonReader) -> T): T {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "ForTVPlayer/1.0")
+            .header("User-Agent", "IPTVSmartersPlayer")
             .build()
         httpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw Exception("HTTP ${res.code}")

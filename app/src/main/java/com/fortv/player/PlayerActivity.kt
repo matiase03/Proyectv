@@ -3,25 +3,27 @@ package com.fortv.player
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import com.fortv.player.data.XtreamApi
 
 class PlayerActivity : ComponentActivity() {
 
@@ -29,6 +31,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var loadingSpinner: ProgressBar
     private lateinit var titleText: TextView
+    private lateinit var errorBox: LinearLayout
+    private lateinit var errorText: TextView
+    private lateinit var retryBtn: Button
 
     private var primaryUrl: String = ""
     private var fallbackUrl: String? = null
@@ -64,40 +69,91 @@ class PlayerActivity : ComponentActivity() {
 
     @OptIn(UnstableApi::class)
     private fun createContentView(): View {
-        val root = android.widget.FrameLayout(this).apply {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
         }
 
         playerView = PlayerView(this).apply {
-            layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
             useController = true
-            controllerShowTimeoutMs = 3000
+            controllerShowTimeoutMs = 3500
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+            isFocusable = true
         }
         root.addView(playerView)
 
         loadingSpinner = ProgressBar(this).apply {
-            layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
             )
             visibility = View.VISIBLE
         }
         root.addView(loadingSpinner)
 
-        val topBar = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
+        errorBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 36, 48, 36)
+            setBackgroundColor(0xDD141418.toInt())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+            visibility = View.GONE
+        }
+
+        errorText = TextView(this).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 24)
+        }
+        errorBox.addView(errorText)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        retryBtn = Button(this).apply {
+            text = "Reintentar"
+            isFocusable = true
+            setOnClickListener {
+                triedFallback = false
+                errorBox.visibility = View.GONE
+                loadingSpinner.visibility = View.VISIBLE
+                player?.release()
+                player = null
+                initPlayer(primaryUrl)
+            }
+        }
+        btnRow.addView(retryBtn)
+
+        val exitBtn = Button(this).apply {
+            text = "Volver"
+            isFocusable = true
+            setOnClickListener { finish() }
+        }
+        btnRow.addView(exitBtn)
+
+        errorBox.addView(btnRow)
+        root.addView(errorBox)
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(24, 24, 24, 16)
             setBackgroundColor(0x66000000)
-            layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.TOP
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
             )
         }
 
@@ -127,8 +183,11 @@ class PlayerActivity : ComponentActivity() {
             .setBackBuffer(5_000, true)
             .build()
 
-        val dataSourceFactory = OkHttpDataSource.Factory(XtreamApi.httpClient)
-            .setUserAgent("ForTVPlayer/1.0")
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("IPTVSmartersPlayer")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -141,8 +200,14 @@ class PlayerActivity : ComponentActivity() {
 
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                loadingSpinner.visibility =
-                    if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                if (playbackState == Player.STATE_READY) {
+                    loadingSpinner.visibility = View.GONE
+                    errorBox.visibility = View.GONE
+                } else if (playbackState == Player.STATE_BUFFERING) {
+                    loadingSpinner.visibility = View.VISIBLE
+                } else if (playbackState == Player.STATE_ENDED) {
+                    loadingSpinner.visibility = View.GONE
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -154,16 +219,17 @@ class PlayerActivity : ComponentActivity() {
                     exo.playWhenReady = true
                 } else {
                     loadingSpinner.visibility = View.GONE
-                    Toast.makeText(
-                        this@PlayerActivity,
-                        "Error al reproducir: ${error.errorCodeName}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val detail = error.cause?.message?.take(120) ?: error.errorCodeName
+                    errorText.text = "No se pudo reproducir
+(${error.errorCodeName}: $detail)"
+                    errorBox.visibility = View.VISIBLE
+                    retryBtn.requestFocus()
                 }
             }
         })
 
         playerView.player = exo
+        playerView.requestFocus()
         exo.setMediaItem(MediaItem.fromUri(url))
         exo.prepare()
         exo.playWhenReady = true
