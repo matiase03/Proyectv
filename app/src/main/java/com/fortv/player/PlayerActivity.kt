@@ -3,6 +3,8 @@ package com.fortv.player
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -29,7 +31,8 @@ class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
-    private lateinit var loadingSpinner: ProgressBar
+    private lateinit var loadingBox: LinearLayout
+    private lateinit var statusText: TextView
     private lateinit var titleText: TextView
     private lateinit var errorBox: LinearLayout
     private lateinit var errorText: TextView
@@ -38,6 +41,12 @@ class PlayerActivity : ComponentActivity() {
     private var primaryUrl: String = ""
     private var fallbackUrl: String? = null
     private var triedFallback = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val slowLoadRunnable = Runnable {
+        if (player?.playbackState != Player.STATE_READY) {
+            statusText.text = "El servidor tarda en responder...\n(Verificá que no haya otra reproducción abierta)"
+        }
+    }
 
     companion object {
         private const val EXTRA_TITLE = "extra_title"
@@ -85,7 +94,9 @@ class PlayerActivity : ComponentActivity() {
         }
         root.addView(playerView)
 
-        loadingSpinner = ProgressBar(this).apply {
+        loadingBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -93,7 +104,17 @@ class PlayerActivity : ComponentActivity() {
             )
             visibility = View.VISIBLE
         }
-        root.addView(loadingSpinner)
+        loadingBox.addView(ProgressBar(this))
+
+        statusText = TextView(this).apply {
+            text = "Conectando al servidor..."
+            setTextColor(0xFFCCCCCC.toInt())
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(24, 16, 24, 0)
+        }
+        loadingBox.addView(statusText)
+        root.addView(loadingBox)
 
         errorBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -127,9 +148,9 @@ class PlayerActivity : ComponentActivity() {
             setOnClickListener {
                 triedFallback = false
                 errorBox.visibility = View.GONE
-                loadingSpinner.visibility = View.VISIBLE
-                player?.release()
-                player = null
+                statusText.text = "Reconectando..."
+                loadingBox.visibility = View.VISIBLE
+                releasePlayer()
                 initPlayer(primaryUrl)
             }
         }
@@ -178,6 +199,9 @@ class PlayerActivity : ComponentActivity() {
 
     @OptIn(UnstableApi::class)
     private fun initPlayer(url: String) {
+        mainHandler.removeCallbacks(slowLoadRunnable)
+        mainHandler.postDelayed(slowLoadRunnable, 12_000)
+
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 45_000, 500, 1_500)
             .setBackBuffer(5_000, true)
@@ -186,8 +210,8 @@ class PlayerActivity : ComponentActivity() {
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("IPTVSmartersPlayer")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(20_000)
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -200,25 +224,34 @@ class PlayerActivity : ComponentActivity() {
 
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    loadingSpinner.visibility = View.GONE
-                    errorBox.visibility = View.GONE
-                } else if (playbackState == Player.STATE_BUFFERING) {
-                    loadingSpinner.visibility = View.VISIBLE
-                } else if (playbackState == Player.STATE_ENDED) {
-                    loadingSpinner.visibility = View.GONE
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        mainHandler.removeCallbacks(slowLoadRunnable)
+                        loadingBox.visibility = View.GONE
+                        errorBox.visibility = View.GONE
+                    }
+                    Player.STATE_BUFFERING -> {
+                        statusText.text = "Cargando video..."
+                        loadingBox.visibility = View.VISIBLE
+                    }
+                    Player.STATE_ENDED -> {
+                        mainHandler.removeCallbacks(slowLoadRunnable)
+                        loadingBox.visibility = View.GONE
+                    }
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                mainHandler.removeCallbacks(slowLoadRunnable)
                 val fb = fallbackUrl
                 if (!triedFallback && !fb.isNullOrBlank() && fb != url) {
                     triedFallback = true
+                    statusText.text = "Probando formato alternativo..."
                     exo.setMediaItem(MediaItem.fromUri(fb))
                     exo.prepare()
                     exo.playWhenReady = true
                 } else {
-                    loadingSpinner.visibility = View.GONE
+                    loadingBox.visibility = View.GONE
                     val detail = error.cause?.message?.take(120) ?: error.errorCodeName
                     errorText.text = "No se pudo reproducir\n(${error.errorCodeName}: $detail)"
                     errorBox.visibility = View.VISIBLE
@@ -235,14 +268,19 @@ class PlayerActivity : ComponentActivity() {
         player = exo
     }
 
+    private fun releasePlayer() {
+        mainHandler.removeCallbacks(slowLoadRunnable)
+        player?.release()
+        player = null
+    }
+
     override fun onStop() {
         super.onStop()
-        player?.pause()
+        releasePlayer()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        player?.release()
-        player = null
+        releasePlayer()
     }
 }
