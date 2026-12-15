@@ -668,6 +668,9 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     val featuredMovie = remember(state.vodMovies) {
         state.vodMovies.filter { it.iconUrl.isNotBlank() }.maxByOrNull { it.added }
     }
+    val recentSeries = remember(state.seriesList) {
+        state.seriesList.sortedByDescending { it.lastModified }.take(20)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -790,8 +793,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val recentSeries = remember(state.seriesList) { state.seriesList.sortedByDescending { it.lastModified }.take(20) }
-                    items(recentSeries, key = { it.uniqueKey }) { series ->
+                        items(recentSeries, key = { it.uniqueKey }) { series ->
                             Box(modifier = Modifier.width(124.dp)) {
                                 PosterCard(
                                     title = series.name,
