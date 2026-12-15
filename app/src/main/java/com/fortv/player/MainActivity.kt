@@ -383,4 +383,5 @@ fun TvSidebarMenu(
                     .clip(RoundedCornerShape(10.dp))
                     .background(bg)
                     .border(
-                        width = if (focused) 2.5
+                                                width = when { focused -> 2.5.dp; selected -> 1.dp; else -> 0.dp },
+
