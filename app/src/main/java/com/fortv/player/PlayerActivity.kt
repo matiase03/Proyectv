@@ -21,6 +21,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.fortv.player.data.XtreamApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -41,6 +43,7 @@ class PlayerActivity : ComponentActivity() {
     private var primaryUrl: String = ""
     private var fallbackUrl: String? = null
     private var triedFallback = false
+    private var useOkHttp = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val slowLoadRunnable = Runnable {
         if (player?.playbackState != Player.STATE_READY) {
@@ -147,6 +150,7 @@ class PlayerActivity : ComponentActivity() {
             isFocusable = true
             setOnClickListener {
                 triedFallback = false
+                useOkHttp = false
                 errorBox.visibility = View.GONE
                 statusText.text = "Reconectando..."
                 loadingBox.visibility = View.VISIBLE
@@ -207,11 +211,16 @@ class PlayerActivity : ComponentActivity() {
             .setBackBuffer(5_000, true)
             .build()
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("IPTVSmartersPlayer")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(20_000)
+        val dataSourceFactory = if (useOkHttp) {
+            OkHttpDataSource.Factory(XtreamApi.httpClient)
+                .setUserAgent("IPTVSmartersPlayer")
+        } else {
+            DefaultHttpDataSource.Factory()
+                .setUserAgent("IPTVSmartersPlayer")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(8_000)
+                .setReadTimeoutMs(12_000)
+        }
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -244,12 +253,17 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlayerError(error: PlaybackException) {
                 mainHandler.removeCallbacks(slowLoadRunnable)
                 val fb = fallbackUrl
-                if (!triedFallback && !fb.isNullOrBlank() && fb != url) {
+                if (!useOkHttp) {
+                    useOkHttp = true
+                    statusText.text = "Reintentando conexión..."
+                    releasePlayer()
+                    initPlayer(url)
+                } else if (!triedFallback && !fb.isNullOrBlank() && fb != url) {
                     triedFallback = true
+                    useOkHttp = false
                     statusText.text = "Probando formato alternativo..."
-                    exo.setMediaItem(MediaItem.fromUri(fb))
-                    exo.prepare()
-                    exo.playWhenReady = true
+                    releasePlayer()
+                    initPlayer(fb)
                 } else {
                     loadingBox.visibility = View.GONE
                     val detail = error.cause?.message?.take(120) ?: error.errorCodeName

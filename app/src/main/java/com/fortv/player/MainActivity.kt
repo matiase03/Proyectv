@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,9 +48,10 @@ import com.fortv.player.ui.HomeTab
 import com.fortv.player.ui.MainUiState
 import com.fortv.player.ui.MainViewModel
 
-private val NetflixBg = Color(0xFF0A0A0C)
-private val NetflixCard = Color(0xFF16161B)
-private val NetflixRed = Color(0xFFE50914)
+private val NetflixBg = Color(0xFF09090D)
+private val NetflixCard = Color(0xFF14131A)
+private val NetflixRed = Color(0xFFE11D48)
+private val RoseGold = Color(0xFFE5B8B7)
 
 @Composable
 private fun Modifier.tvFocusBox(
@@ -226,6 +230,13 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Image(
+            painter = painterResource(id = R.drawable.sabri_avatar),
+            contentDescription = "Sabri",
+            modifier = Modifier.size(104.dp).clip(CircleShape).border(2.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), CircleShape),
+            contentScale = ContentScale.Crop
+        )
+        Spacer(Modifier.height(14.dp))
         Text("SABRI PLAYER", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = NetflixRed, letterSpacing = 2.sp)
         Spacer(Modifier.height(4.dp))
         Text("Películas, Series y TV en vivo al instante", fontSize = 14.sp, color = Color.Gray)
@@ -303,14 +314,25 @@ fun TvSidebarMenu(
             .padding(vertical = 20.dp, horizontal = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            "SABRI PLAYER",
-            color = NetflixRed,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.5.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.sabri_avatar),
+                contentDescription = "Sabri",
+                modifier = Modifier.size(38.dp).clip(CircleShape).border(1.5.dp, RoseGold, CircleShape),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "SABRI PLAYER",
+                color = NetflixRed,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp
+            )
+        }
         Spacer(Modifier.height(8.dp))
 
         HomeTab.entries.forEach { tab ->
@@ -1074,7 +1096,19 @@ fun AccountScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Servidores y Catálogo", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(id = R.drawable.sabri_avatar),
+                contentDescription = "Sabri",
+                modifier = Modifier.size(56.dp).clip(CircleShape).border(2.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), CircleShape),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("Sabri Player", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Servidores y Catálogo", fontSize = 13.sp, color = RoseGold)
+            }
+        }
         Text(
             "Canales: ${state.liveChannels.size} · Películas: ${state.vodMovies.size} · Series: ${state.seriesList.size}",
             color = Color.LightGray,
