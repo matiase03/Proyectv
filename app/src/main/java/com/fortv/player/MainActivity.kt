@@ -383,5 +383,895 @@ fun TvSidebarMenu(
                     .clip(RoundedCornerShape(10.dp))
                     .background(bg)
                     .border(
-                                                width = when { focused -> 2.5.dp; selected -> 1.dp; else -> 0.dp },
+                        width = if (focused) 2.5.dp else if (selected) 1.dp else 0.dp,
+                        color = when {
+                            focused -> Color.White
+                            selected -> NetflixRed
+                            else -> Color.Transparent
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { onSelectTab(tab) }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = tabIcon(tab),
+                    contentDescription = tab.label,
+                    tint = if (focused || selected) Color.White else Color.Gray,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = tab.label,
+                    color = if (focused || selected) Color.White else Color(0xFFB4B4BE),
+                    fontSize = 15.sp,
+                    fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
 
+@Composable
+fun PhoneBottomBar(
+    activeTab: HomeTab,
+    onSelectTab: (HomeTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF111115))
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        HomeTab.entries.forEach { tab ->
+            var focused by remember { mutableStateOf(false) }
+            val selected = activeTab == tab
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (focused) NetflixRed else if (selected) Color(0xFF23232D) else Color.Transparent)
+                    .border(
+                        width = if (focused) 2.dp else 0.dp,
+                        color = if (focused) Color.White else Color.Transparent,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { onSelectTab(tab) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = tabIcon(tab),
+                    contentDescription = tab.label,
+                    tint = if (focused || selected) Color.White else Color.Gray,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = tab.label,
+                    color = if (focused || selected) Color.White else Color.Gray,
+                    fontSize = 10.sp,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(state: MainUiState, vm: MainViewModel) {
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
+
+    if (isWideScreen) {
+        Row(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
+            TvSidebarMenu(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) })
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                HomeContentArea(state = state, vm = vm)
+            }
+        }
+    } else {
+        Scaffold(
+            containerColor = NetflixBg,
+            bottomBar = { PhoneBottomBar(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) }) }
+        ) { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                HomeContentArea(state = state, vm = vm)
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
+    val context = LocalContext.current
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (state.activeTab != HomeTab.ACCOUNT && state.activeTab != HomeTab.HOME) {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = { vm.setSearch(it) },
+                placeholder = { Text("Buscar ${state.activeTab.label.lowercase()}...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { vm.setSearch("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Limpiar")
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+
+        if (!state.error.isNullOrBlank() && state.activeTab != HomeTab.ACCOUNT) {
+            Text(
+                state.error,
+                color = Color(0xFFF87171),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+
+        if (state.isLoading && state.activeTab != HomeTab.ACCOUNT) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = NetflixRed)
+            }
+        } else {
+            when (state.activeTab) {
+                HomeTab.HOME -> NetflixHomeFeed(state = state, vm = vm)
+
+                HomeTab.LIVE -> {
+                    Column(Modifier.padding(horizontal = 14.dp)) {
+                        CategoryBar(
+                            categories = state.liveCategories,
+                            selectedKey = state.selectedCategoryKey,
+                            onSelect = { vm.setCategory(it) }
+                        )
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp)
+                        ) {
+                            items(state.filteredLiveChannels, key = { it.uniqueKey }) { ch ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusBox(RoundedCornerShape(10.dp), focusedBg = Color(0xFF282834), scaleOnFocus = 1.02f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(NetflixCard)
+                                        .clickable {
+                                            PlayerActivity.launch(
+                                                context,
+                                                ch.name,
+                                                XtreamApi.liveHlsUrl(ch.creds, ch.streamId),
+                                                XtreamApi.liveTsUrl(ch.creds, ch.streamId)
+                                            )
+                                        }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(ch.iconUrl)
+                                            .size(120, 120)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = ch.name,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF23232A)),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            ch.name,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (state.connectedServers.size > 1) {
+                                            Text(
+                                                ch.creds.hostLabel,
+                                                color = Color.Gray,
+                                                fontSize = 11.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NetflixRed)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.MOVIES -> {
+                    Column(Modifier.padding(horizontal = 14.dp)) {
+                        CategoryBar(
+                            categories = state.vodCategories,
+                            selectedKey = state.selectedCategoryKey,
+                            onSelect = { vm.setCategory(it) }
+                        )
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 120.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
+                        ) {
+                            items(state.filteredVodMovies, key = { it.uniqueKey }) { movie ->
+                                PosterCard(
+                                    title = movie.name,
+                                    imageUrl = movie.iconUrl,
+                                    rating = movie.rating,
+                                    onClick = { vm.openMovie(movie) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.SERIES -> {
+                    Column(Modifier.padding(horizontal = 14.dp)) {
+                        CategoryBar(
+                            categories = state.seriesCategories,
+                            selectedKey = state.selectedCategoryKey,
+                            onSelect = { vm.setCategory(it) }
+                        )
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 120.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
+                        ) {
+                            items(state.filteredSeriesList, key = { it.uniqueKey }) { series ->
+                                PosterCard(
+                                    title = series.name,
+                                    imageUrl = series.coverUrl,
+                                    rating = series.rating,
+                                    onClick = { vm.openSeries(series) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.ACCOUNT -> {
+                    AccountScreen(
+                        state = state,
+                        onRefresh = { vm.refresh() },
+                        onAddServer = { s, u, p, onDone -> vm.addServer(s, u, p, onDone) },
+                        onClearAddError = { vm.clearAddServerError() },
+                        onRemoveServer = { vm.removeServer(it) },
+                        onLogout = { vm.logout() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
+    val context = LocalContext.current
+    val featuredMovie = remember(state.vodMovies) {
+        state.vodMovies.firstOrNull { it.iconUrl.isNotBlank() }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(bottom = 20.dp)
+    ) {
+        if (featuredMovie != null) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(290.dp)
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(featuredMovie.iconUrl)
+                            .size(640, 360)
+                            .crossfade(false)
+                            .build(),
+                        contentDescription = featuredMovie.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0x33000000), Color(0x880A0A0C), NetflixBg)
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            "DESTACADO",
+                            color = NetflixRed,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            featuredMovie.name,
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            TvActionButton(
+                                text = "Reproducir",
+                                icon = Icons.Default.PlayArrow,
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                                onClick = {
+                                    PlayerActivity.launch(
+                                        context,
+                                        featuredMovie.name,
+                                        XtreamApi.movieUrl(featuredMovie.creds, featuredMovie.streamId, featuredMovie.extension)
+                                    )
+                                }
+                            )
+                            TvActionButton(
+                                text = "Más info",
+                                icon = Icons.Default.Info,
+                                containerColor = Color(0xFF272730),
+                                contentColor = Color.White,
+                                onClick = { vm.openMovie(featuredMovie) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        items(state.homeSections, key = { "vod_${it.category.uniqueKey}" }) { section ->
+            Column {
+                Text(
+                    section.category.name,
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(section.items, key = { it.uniqueKey }) { movie ->
+                        Box(modifier = Modifier.width(124.dp)) {
+                            PosterCard(
+                                title = movie.name,
+                                imageUrl = movie.iconUrl,
+                                rating = movie.rating,
+                                onClick = { vm.openMovie(movie) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.seriesList.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        "Series para maratonear",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(state.seriesList.take(20), key = { it.uniqueKey }) { series ->
+                            Box(modifier = Modifier.width(124.dp)) {
+                                PosterCard(
+                                    title = series.name,
+                                    imageUrl = series.coverUrl,
+                                    rating = series.rating,
+                                    onClick = { vm.openSeries(series) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CategoryBar(
+    categories: List<CategoryItem>,
+    selectedKey: String,
+    onSelect: (String) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
+        modifier = Modifier.padding(bottom = 10.dp)
+    ) {
+        item {
+            TvChip(label = "Todas", selected = selectedKey == "ALL", onClick = { onSelect("ALL") })
+        }
+        items(categories, key = { it.uniqueKey }) { cat ->
+            TvChip(label = cat.name, selected = selectedKey == cat.uniqueKey, onClick = { onSelect(cat.uniqueKey) })
+        }
+    }
+}
+
+@Composable
+fun PosterCard(
+    title: String,
+    imageUrl: String,
+    rating: String = "",
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .tvFocusBox(RoundedCornerShape(8.dp), focusedBg = Color(0xFF282834))
+            .clip(RoundedCornerShape(8.dp))
+            .background(NetflixCard)
+            .clickable(onClick = onClick)
+    ) {
+        Box {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(imageUrl)
+                    .size(240, 360)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .background(Color(0xFF23232A)),
+                contentScale = ContentScale.Crop
+            )
+            if (rating.isNotBlank() && rating != "0") {
+                Text(
+                    text = "★ $rating",
+                    color = Color(0xFFFACC15),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xAA000000))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(7.dp)
+        )
+    }
+}
+
+@Composable
+fun MovieDetailScreen(
+    movie: VodMovie,
+    details: VodDetails?,
+    isLoading: Boolean,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: movie.iconUrl
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NetflixBg)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(250.dp)
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(heroImage)
+                    .size(720, 405)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = movie.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0x55000000), NetflixBg)))
+            )
+            Box(
+                modifier = Modifier
+                    .padding(14.dp)
+                    .align(Alignment.TopStart)
+                    .tvFocusBox(RoundedCornerShape(24.dp), focusedBg = NetflixRed)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0x99000000))
+                    .clickable(onClick = onBack)
+                    .padding(10.dp)
+            ) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Volver", tint = Color.White)
+            }
+        }
+
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(movie.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+            val metaParts = listOfNotNull(
+                details?.releaseDate?.takeIf { it.isNotBlank() },
+                details?.duration?.takeIf { it.isNotBlank() },
+                movie.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
+            )
+            if (metaParts.isNotEmpty()) {
+                Text(metaParts.joinToString("  •  "), color = Color.LightGray, fontSize = 13.sp)
+            }
+
+            TvActionButton(
+                text = "Reproducir",
+                icon = Icons.Default.PlayArrow,
+                containerColor = Color.White,
+                contentColor = Color.Black,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    PlayerActivity.launch(
+                        context,
+                        movie.name,
+                        XtreamApi.movieUrl(movie.creds, movie.streamId, movie.extension)
+                    )
+                }
+            )
+
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = NetflixRed)
+            } else if (details != null) {
+                if (details.plot.isNotBlank()) {
+                    Text(details.plot, color = Color(0xFFD4D4D8), fontSize = 14.sp, lineHeight = 20.sp)
+                }
+                if (details.genre.isNotBlank()) {
+                    Text("Género: ${details.genre}", color = Color.Gray, fontSize = 13.sp)
+                }
+                if (details.director.isNotBlank()) {
+                    Text("Dirección: ${details.director}", color = Color.Gray, fontSize = 13.sp)
+                }
+                if (details.cast.isNotBlank()) {
+                    Text("Elenco: ${details.cast}", color = Color.Gray, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SeriesDetailScreen(
+    series: SeriesItem,
+    details: SeriesDetails?,
+    isLoading: Boolean,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val episodesBySeason = details?.episodesBySeason.orEmpty()
+    val seasons = remember(episodesBySeason) { episodesBySeason.keys.toList() }
+    var selectedSeason by remember(seasons) { mutableStateOf(seasons.firstOrNull() ?: 1) }
+    val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: series.coverUrl
+
+    Column(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(heroImage)
+                    .size(720, 405)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = series.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0x55000000), NetflixBg)))
+            )
+            Box(
+                modifier = Modifier
+                    .padding(14.dp)
+                    .align(Alignment.TopStart)
+                    .tvFocusBox(RoundedCornerShape(24.dp), focusedBg = NetflixRed)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0x99000000))
+                    .clickable(onClick = onBack)
+                    .padding(10.dp)
+            ) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Volver", tint = Color.White)
+            }
+            Text(
+                series.name,
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+            )
+        }
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            val plot = details?.plot?.takeIf { it.isNotBlank() } ?: series.plot
+            if (plot.isNotBlank()) {
+                Text(plot, color = Color(0xFFD4D4D8), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (isLoading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = NetflixRed)
+                }
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                    items(seasons) { s ->
+                        TvChip(label = "Temporada $s", selected = selectedSeason == s, onClick = { selectedSeason = s })
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                val episodes = episodesBySeason[selectedSeason].orEmpty()
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    items(episodes, key = { it.id }) { ep ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusBox(RoundedCornerShape(8.dp), focusedBg = Color(0xFF282834), scaleOnFocus = 1.02f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(NetflixCard)
+                                .clickable {
+                                    PlayerActivity.launch(
+                                        context,
+                                        "${series.name} - T${ep.season}E${ep.episodeNum}",
+                                        XtreamApi.seriesUrl(series.creds, ep.id, ep.extension)
+                                    )
+                                }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (ep.imageUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(ep.imageUrl)
+                                        .size(210, 124)
+                                        .crossfade(false)
+                                        .build(),
+                                    contentDescription = ep.title,
+                                    modifier = Modifier
+                                        .width(105.dp)
+                                        .height(62.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF23232A)),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${ep.episodeNum}. ${ep.title}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (ep.duration.isNotBlank()) {
+                                    Text(ep.duration, color = Color.Gray, fontSize = 12.sp)
+                                }
+                                if (ep.plot.isNotBlank()) {
+                                    Text(ep.plot, color = Color.LightGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AccountScreen(
+    state: MainUiState,
+    onRefresh: () -> Unit,
+    onAddServer: (String, String, String, () -> Unit) -> Unit,
+    onClearAddError: () -> Unit,
+    onRemoveServer: (String) -> Unit,
+    onLogout: () -> Unit
+) {
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(id = R.drawable.sabri_avatar),
+                contentDescription = "Sabri",
+                modifier = Modifier.size(56.dp).clip(CircleShape).border(2.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), CircleShape),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("Sabri Player", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Servidores y Catálogo", fontSize = 13.sp, color = RoseGold)
+            }
+        }
+        Text(
+            "Canales: ${state.liveChannels.size} · Películas: ${state.vodMovies.size} · Series: ${state.seriesList.size}",
+            color = Color.LightGray,
+            fontSize = 13.sp
+        )
+
+        LazyColumn(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(state.connectedServers, key = { it.creds.id }) { srv ->
+                Card(colors = CardDefaults.cardColors(containerColor = NetflixCard), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(srv.creds.cleanServer, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Usuario: ${srv.creds.username}", color = Color.LightGray, fontSize = 12.sp)
+                            if (srv.userInfo != null) {
+                                Text(
+                                    "${srv.userInfo.status} · Conexiones: ${srv.userInfo.activeCons}/${srv.userInfo.maxConnections}",
+                                    color = Color(0xFF4ADE80),
+                                    fontSize = 12.sp
+                                )
+                            } else if (srv.error != null) {
+                                Text(srv.error, color = Color(0xFFF87171), fontSize = 12.sp)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .tvFocusBox(RoundedCornerShape(8.dp), focusedBg = Color(0xFF3F1D1D))
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onRemoveServer(srv.creds.id) }
+                                .padding(8.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Quitar servidor", tint = Color(0xFFF87171))
+                        }
+                    }
+                }
+            }
+        }
+
+        TvActionButton(
+            text = "Agregar otro servidor Xtream",
+            icon = Icons.Default.Add,
+            containerColor = Color(0xFF27272A),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                onClearAddError()
+                showAddDialog = true
+            }
+        )
+
+        TvActionButton(
+            text = "Actualizar todo el catálogo",
+            icon = Icons.Default.Refresh,
+            containerColor = NetflixRed,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onRefresh
+        )
+
+        TvActionButton(
+            text = "Cerrar todas las sesiones",
+            containerColor = Color(0xFF1F1618),
+            contentColor = Color(0xFFF87171),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onLogout
+        )
+    }
+
+    if (showAddDialog) {
+        var newServer by remember { mutableStateOf("http://") }
+        var newUser by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { if (!state.isAddingServer) showAddDialog = false },
+            containerColor = NetflixCard,
+            title = { Text("Sumar servidor Xtream", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newServer,
+                        onValueChange = { input ->
+                            val (parsedServer, parsedUser, parsedPass) = parseXtreamUrlInput(input)
+                            newServer = parsedServer
+                            if (parsedUser != null) newUser = parsedUser
+                            if (parsedPass != null) newPass = parsedPass
+                        },
+                        label = { Text("Servidor o link completo") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newUser,
+                        onValueChange = { newUser = it },
+                        label = { Text("Usuario") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it },
+                        label = { Text("Contraseña") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    if (!state.addServerError.isNullOrBlank()) {
+                        Text(state.addServerError, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TvActionButton(
+                    text = if (state.isAddingServer) "Conectando..." else "Agregar",
+                    onClick = {
+                        if (!state.isAddingServer && newServer.isNotBlank() && newUser.isNotBlank() && newPass.isNotBlank()) {
+                            onAddServer(newServer, newUser, newPass) {
+                                showAddDialog = false
+                            }
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                TvActionButton(
+                    text = "Cancelar",
+                    containerColor = Color(0xFF27272A),
+                    onClick = { if (!state.isAddingServer) showAddDialog = false }
+                )
+            }
+        )
+    }
+}
