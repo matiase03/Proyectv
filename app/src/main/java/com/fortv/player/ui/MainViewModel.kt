@@ -23,6 +23,13 @@ enum class HomeTab(val label: String) {
     ACCOUNT("Cuenta")
 }
 
+enum class SortOrder(val label: String) {
+    RECENT("Recientes"),
+    POPULAR("Populares"),
+    AZ("A → Z"),
+    ORIGINAL("Original")
+}
+
 data class HomeSection(
     val category: CategoryItem,
     val items: List<VodMovie>
@@ -38,6 +45,7 @@ data class MainUiState(
     val activeTab: HomeTab = HomeTab.HOME,
     val searchQuery: String = "",
     val selectedCategoryKey: String = "ALL",
+    val sortOrder: SortOrder = SortOrder.RECENT,
 
     val liveCategories: List<CategoryItem> = emptyList(),
     val liveChannels: List<LiveChannel> = emptyList(),
@@ -78,13 +86,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getDefaultServer(): String = prefs.getDefaultServer()
 
+    private suspend fun authenticateSmart(serverUrl: String, username: String, password: String): XtreamCredentials {
+        val trimmed = serverUrl.trim().trimEnd('/')
+        val normalized = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        val initial = XtreamCredentials(normalized, username.trim(), password)
+        return try {
+            XtreamApi.authenticate(initial)
+            initial
+        } catch (e: Exception) {
+            val msg = (e.message ?: "").lowercase()
+            val isTlsError = e is javax.net.ssl.SSLException ||
+                msg.contains("tls") || msg.contains("ssl") || msg.contains("handshake")
+            if (isTlsError && normalized.startsWith("https://", true)) {
+                val httpCreds = initial.copy(serverUrl = "http://" + normalized.substring(8))
+                XtreamApi.authenticate(httpCreds)
+                httpCreds
+            } else {
+                throw e
+            }
+        }
+    }
+
     fun loginFirstServer(serverUrl: String, username: String, password: String) {
-        val creds = XtreamCredentials(serverUrl, username, password)
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             try {
-                XtreamApi.authenticate(creds)
-                val list = listOf(creds)
+                val resolvedCreds = authenticateSmart(serverUrl, username, password)
+                val list = listOf(resolvedCreds)
                 prefs.saveServers(list)
                 _uiState.value = _uiState.value.copy(isLoggedIn = true, error = null)
                 loadAllServers(list)
@@ -98,17 +130,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addServer(serverUrl: String, username: String, password: String, onSuccess: () -> Unit) {
-        val creds = XtreamCredentials(serverUrl, username, password)
         val existing = prefs.getServers()
-        if (existing.any { it.id == creds.id }) {
-            _uiState.value = _uiState.value.copy(addServerError = "Ese servidor y usuario ya están agregados")
-            return
-        }
         _uiState.value = _uiState.value.copy(isAddingServer = true, addServerError = null)
         viewModelScope.launch {
             try {
-                XtreamApi.authenticate(creds)
-                val updated = existing + creds
+                val resolvedCreds = authenticateSmart(serverUrl, username, password)
+                if (existing.any { it.id == resolvedCreds.id }) {
+                    _uiState.value = _uiState.value.copy(
+                        isAddingServer = false,
+                        addServerError = "Ese servidor y usuario ya están agregados"
+                    )
+                    return@launch
+                }
+                val updated = existing + resolvedCreds
                 prefs.saveServers(updated)
                 _uiState.value = _uiState.value.copy(isAddingServer = false, addServerError = null)
                 onSuccess()
@@ -164,7 +198,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val sections = withContext(Dispatchers.Default) {
                     val byCat = movies.groupBy { it.categoryKey }
                     cats.mapNotNull { cat ->
-                        val list = byCat[cat.uniqueKey]?.take(15)
+                        val list = byCat[cat.uniqueKey]?.sortedByDescending { it.added }?.take(15)
                         if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
                     }.take(12)
                 }
@@ -229,6 +263,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleFilter(immediate = true)
     }
 
+    fun setSortOrder(order: SortOrder) {
+        _uiState.value = _uiState.value.copy(sortOrder = order)
+        scheduleFilter(immediate = true)
+    }
+
     fun setSearch(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
         scheduleFilter(immediate = false)
@@ -254,19 +293,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.value = _uiState.value.copy(filteredLiveChannels = res)
                 }
                 HomeTab.MOVIES -> {
+                    val order = s.sortOrder
                     val res = withContext(Dispatchers.Default) {
-                        s.vodMovies.filter { m ->
+                        val filtered = s.vodMovies.filter { m ->
                             (catKey == "ALL" || m.categoryKey == catKey) &&
                                 SearchUtils.matches(m.searchNorm, m.searchCompact, normQuery, compactQuery)
+                        }
+                        when (order) {
+                            SortOrder.RECENT -> filtered.sortedByDescending { it.added }
+                            SortOrder.POPULAR -> filtered.sortedByDescending { it.ratingValue }
+                            SortOrder.AZ -> filtered.sortedBy { it.searchNorm }
+                            SortOrder.ORIGINAL -> filtered
                         }
                     }
                     _uiState.value = _uiState.value.copy(filteredVodMovies = res)
                 }
                 HomeTab.SERIES -> {
+                    val order = s.sortOrder
                     val res = withContext(Dispatchers.Default) {
-                        s.seriesList.filter { item ->
+                        val filtered = s.seriesList.filter { item ->
                             (catKey == "ALL" || item.categoryKey == catKey) &&
                                 SearchUtils.matches(item.searchNorm, item.searchCompact, normQuery, compactQuery)
+                        }
+                        when (order) {
+                            SortOrder.RECENT -> filtered.sortedByDescending { it.lastModified }
+                            SortOrder.POPULAR -> filtered.sortedByDescending { it.ratingValue }
+                            SortOrder.AZ -> filtered.sortedBy { it.searchNorm }
+                            SortOrder.ORIGINAL -> filtered
                         }
                     }
                     _uiState.value = _uiState.value.copy(filteredSeriesList = res)

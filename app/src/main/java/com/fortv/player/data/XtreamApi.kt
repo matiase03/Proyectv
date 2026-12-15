@@ -176,6 +176,8 @@ object XtreamApi {
                 var iconUrl = ""
                 var categoryId = ""
                 var rating = ""
+                var rating5 = ""
+                var added = 0L
                 var extension = "mp4"
                 reader.beginObject()
                 while (reader.hasNext()) {
@@ -185,12 +187,15 @@ object XtreamApi {
                         "stream_icon" -> iconUrl = reader.nextStringSafe()
                         "category_id" -> categoryId = reader.nextStringSafe()
                         "rating" -> rating = reader.nextStringSafe()
+                        "rating_5based" -> rating5 = reader.nextStringSafe()
+                        "added" -> added = reader.nextStringSafe().toLongOrNull() ?: 0L
                         "container_extension" -> extension = reader.nextStringSafe().ifBlank { "mp4" }
                         else -> reader.skipValue()
                     }
                 }
                 reader.endObject()
                 val norm = SearchUtils.normalize(name)
+                val rVal = rating.toDoubleOrNull() ?: rating5.toDoubleOrNull()?.times(2.0) ?: 0.0
                 list.add(
                     VodMovie(
                         streamId = streamId,
@@ -200,6 +205,8 @@ object XtreamApi {
                         rating = rating,
                         extension = extension,
                         creds = creds,
+                        added = added,
+                        ratingValue = rVal,
                         searchNorm = norm,
                         searchCompact = norm.replace(" ", "")
                     )
@@ -243,6 +250,8 @@ object XtreamApi {
                 var categoryId = ""
                 var rating = ""
                 var plot = ""
+                var rating5 = ""
+                var lastMod = 0L
                 var genre = ""
                 var releaseDate = ""
                 reader.beginObject()
@@ -253,6 +262,8 @@ object XtreamApi {
                         "cover" -> coverUrl = reader.nextStringSafe()
                         "category_id" -> categoryId = reader.nextStringSafe()
                         "rating" -> rating = reader.nextStringSafe()
+                        "rating_5based" -> rating5 = reader.nextStringSafe()
+                        "last_modified" -> lastMod = reader.nextStringSafe().toLongOrNull() ?: 0L
                         "plot" -> plot = reader.nextStringSafe()
                         "genre" -> genre = reader.nextStringSafe()
                         "releaseDate" -> releaseDate = reader.nextStringSafe()
@@ -261,6 +272,7 @@ object XtreamApi {
                 }
                 reader.endObject()
                 val norm = SearchUtils.normalize(name)
+                val rVal = rating.toDoubleOrNull() ?: rating5.toDoubleOrNull()?.times(2.0) ?: 0.0
                 list.add(
                     SeriesItem(
                         seriesId = seriesId,
@@ -272,6 +284,8 @@ object XtreamApi {
                         genre = genre,
                         releaseDate = releaseDate,
                         creds = creds,
+                        lastModified = lastMod,
+                        ratingValue = rVal,
                         searchNorm = norm,
                         searchCompact = norm.replace(" ", "")
                     )

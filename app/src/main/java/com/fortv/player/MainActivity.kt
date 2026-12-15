@@ -46,6 +46,7 @@ import coil.request.ImageRequest
 import com.fortv.player.data.*
 import com.fortv.player.ui.HomeTab
 import com.fortv.player.ui.MainUiState
+import com.fortv.player.ui.SortOrder
 import com.fortv.player.ui.MainViewModel
 
 private val NetflixBg = Color(0xFF09090D)
@@ -383,7 +384,7 @@ fun TvSidebarMenu(
                     .clip(RoundedCornerShape(10.dp))
                     .background(bg)
                     .border(
-                        width = if (focused) 2.5.dp else if (selected) 1.dp else 0.dp,
+                        width = when { focused -> 2.5.dp; selected -> 1.dp; else -> 0.dp },
                         color = when {
                             focused -> Color.White
                             selected -> NetflixRed
@@ -596,6 +597,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
 
                 HomeTab.MOVIES -> {
                     Column(Modifier.padding(horizontal = 14.dp)) {
+                        SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
                         CategoryBar(
                             categories = state.vodCategories,
                             selectedKey = state.selectedCategoryKey,
@@ -621,6 +623,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
 
                 HomeTab.SERIES -> {
                     Column(Modifier.padding(horizontal = 14.dp)) {
+                        SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
                         CategoryBar(
                             categories = state.seriesCategories,
                             selectedKey = state.selectedCategoryKey,
@@ -663,7 +666,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
 fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
     val featuredMovie = remember(state.vodMovies) {
-        state.vodMovies.firstOrNull { it.iconUrl.isNotBlank() }
+        state.vodMovies.filter { it.iconUrl.isNotBlank() }.maxByOrNull { it.added }
     }
 
     LazyColumn(
@@ -787,7 +790,8 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(state.seriesList.take(20), key = { it.uniqueKey }) { series ->
+                        val recentSeries = remember(state.seriesList) { state.seriesList.sortedByDescending { it.lastModified }.take(20) }
+                    items(recentSeries, key = { it.uniqueKey }) { series ->
                             Box(modifier = Modifier.width(124.dp)) {
                                 PosterCard(
                                     title = series.name,
@@ -800,6 +804,22 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun SortBar(
+    selected: SortOrder,
+    onSelect: (SortOrder) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
+        modifier = Modifier.padding(bottom = 4.dp)
+    ) {
+        items(SortOrder.entries) { order ->
+            TvChip(label = order.label, selected = selected == order, onClick = { onSelect(order) })
         }
     }
 }

@@ -64,6 +64,8 @@ data class VodMovie(
     val rating: String,
     val extension: String,
     val creds: XtreamCredentials,
+    val added: Long = 0L,
+    val ratingValue: Double = 0.0,
     val searchNorm: String = "",
     val searchCompact: String = ""
 ) {
@@ -91,6 +93,8 @@ data class SeriesItem(
     val genre: String = "",
     val releaseDate: String = "",
     val creds: XtreamCredentials,
+    val lastModified: Long = 0L,
+    val ratingValue: Double = 0.0,
     val searchNorm: String = "",
     val searchCompact: String = ""
 ) {
