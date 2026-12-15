@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val envServer = System.getenv("XTREAM_SERVER")?.takeIf { it.isNotBlank() } ?: "http://fortv.cc:8080"
+val envServer = System.getenv("XTREAM_SERVER")?.takeIf { it.isNotBlank() } ?: "http://superxlatino.com:8880"
 val envUser = System.getenv("XTREAM_USER") ?: ""
 val envPass = System.getenv("XTREAM_PASS") ?: ""
 
