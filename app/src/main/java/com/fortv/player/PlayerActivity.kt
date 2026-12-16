@@ -2,6 +2,8 @@ package com.fortv.player
 
 import android.content.Context
 import android.content.Intent
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,8 +43,8 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var retryBtn: Button
 
     private var primaryUrl: String = ""
-    private var fallbackUrl: String? = null
-    private var triedFallback = false
+    private var fallbackUrls: List<String> = emptyList()
+    private var fallbackIndex = 0
     private var useOkHttp = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val slowLoadRunnable = Runnable {
@@ -56,11 +58,14 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_FALLBACK_URL = "extra_fallback_url"
 
-        fun launch(context: Context, title: String, url: String, fallbackUrl: String? = null) {
+        fun launch(context: Context, title: String, url: String, fallbackUrl: String? = null, extraFallbacks: List<String> = emptyList()) {
+            val allFallbacks = ArrayList<String>()
+            if (!fallbackUrl.isNullOrBlank()) allFallbacks.add(fallbackUrl)
+            extraFallbacks.forEach { if (it.isNotBlank() && it != url && !allFallbacks.contains(it)) allFallbacks.add(it) }
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_URL, url)
-                putExtra(EXTRA_FALLBACK_URL, fallbackUrl)
+                putStringArrayListExtra(EXTRA_FALLBACK_URL, allFallbacks)
             }
             context.startActivity(intent)
         }
@@ -73,7 +78,7 @@ class PlayerActivity : ComponentActivity() {
         setContentView(createContentView())
 
         primaryUrl = intent.getStringExtra(EXTRA_URL) ?: ""
-        fallbackUrl = intent.getStringExtra(EXTRA_FALLBACK_URL)
+        fallbackUrls = intent.getStringArrayListExtra(EXTRA_FALLBACK_URL) ?: emptyList()
         titleText.text = intent.getStringExtra(EXTRA_TITLE) ?: ""
 
         initPlayer(primaryUrl)
@@ -149,7 +154,7 @@ class PlayerActivity : ComponentActivity() {
             text = "Reintentar"
             isFocusable = true
             setOnClickListener {
-                triedFallback = false
+                fallbackIndex = 0
                 useOkHttp = false
                 errorBox.visibility = View.GONE
                 statusText.text = "Reconectando..."
@@ -252,18 +257,17 @@ class PlayerActivity : ComponentActivity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 mainHandler.removeCallbacks(slowLoadRunnable)
-                val fb = fallbackUrl
                 if (!useOkHttp) {
                     useOkHttp = true
                     statusText.text = "Reintentando conexión..."
                     releasePlayer()
                     initPlayer(url)
-                } else if (!triedFallback && !fb.isNullOrBlank() && fb != url) {
-                    triedFallback = true
+                } else if (fallbackIndex < fallbackUrls.size) {
+                    val nextUrl = fallbackUrls[fallbackIndex++]
                     useOkHttp = false
-                    statusText.text = "Probando formato alternativo..."
+                    statusText.text = "Probando servidor alternativo..."
                     releasePlayer()
-                    initPlayer(fb)
+                    initPlayer(nextUrl)
                 } else {
                     loadingBox.visibility = View.GONE
                     val detail = error.cause?.message?.take(120) ?: error.errorCodeName

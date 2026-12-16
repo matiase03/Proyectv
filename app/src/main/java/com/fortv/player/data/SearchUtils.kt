@@ -62,6 +62,19 @@ object CategoryNormalizer {
         return s.ifBlank { raw.trim() }
     }
 
+    private val qualityTags = Regex("\b(4k|uhd|fhd|hd|sd|cam|hdcam|ts|hdts|lat|latino|sub|subtitulada|cast|castellano|esp|dual|multi)\b")
+
+    fun titleGroupKey(rawTitle: String): String {
+        val norm = SearchUtils.normalize(rawTitle)
+        val stripped = qualityTags.replace(norm, " ").replace(multiSpace, " ").trim()
+        return stripped.ifBlank { norm }
+    }
+
+    fun isLowQuality(rawTitle: String): Boolean {
+        val norm = SearchUtils.normalize(rawTitle)
+        return norm.contains(" cam") || norm.contains("hdcam") || norm.contains("hdts")
+    }
+
     fun mergedKey(cleanName: String): String {
         return "merged_" + SearchUtils.normalize(cleanName)
     }

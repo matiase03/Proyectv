@@ -7,6 +7,7 @@ plugins {
 val envServer = System.getenv("XTREAM_SERVER")?.takeIf { it.isNotBlank() } ?: "http://superxlatino.com:8880"
 val envUser = System.getenv("XTREAM_USER") ?: ""
 val envPass = System.getenv("XTREAM_PASS") ?: ""
+val envTmdbCode = System.getenv("TMDB_CODE")?.trim() ?: ""
 
 android {
     namespace = "com.fortv.player"
@@ -22,6 +23,7 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"$envServer\"")
         buildConfigField("String", "DEFAULT_USER", "\"$envUser\"")
         buildConfigField("String", "DEFAULT_PASS", "\"$envPass\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"$envTmdbCode\"")
     }
 
     buildTypes {

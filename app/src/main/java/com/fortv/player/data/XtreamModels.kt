@@ -32,7 +32,8 @@ data class UserInfo(
 data class ConnectedServer(
     val creds: XtreamCredentials,
     val userInfo: UserInfo? = null,
-    val error: String? = null
+    val error: String? = null,
+    val latencyMs: Long = 9999L
 )
 
 data class CategoryItem(
@@ -70,7 +71,9 @@ data class VodMovie(
     val ratingValue: Double = 0.0,
     val searchNorm: String = "",
     val searchCompact: String = "",
-    val mergedCategoryKey: String = ""
+    val mergedCategoryKey: String = "",
+    val allCategoryKeys: Set<String> = emptySet(),
+    val altSources: List<VodMovie> = emptyList()
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }
@@ -84,7 +87,10 @@ data class VodDetails(
     val duration: String = "",
     val director: String = "",
     val cast: String = "",
-    val backdropUrl: String = ""
+    val backdropUrl: String = "",
+    val logoUrl: String = "",
+    val trailerUrl: String = "",
+    val tmdbRating: String = ""
 )
 
 data class SeriesItem(
@@ -101,7 +107,9 @@ data class SeriesItem(
     val ratingValue: Double = 0.0,
     val searchNorm: String = "",
     val searchCompact: String = "",
-    val mergedCategoryKey: String = ""
+    val mergedCategoryKey: String = "",
+    val allCategoryKeys: Set<String> = emptySet(),
+    val altSources: List<SeriesItem> = emptyList()
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }
@@ -113,6 +121,9 @@ data class SeriesDetails(
     val plot: String = "",
     val genre: String = "",
     val cast: String = "",
+    val logoUrl: String = "",
+    val trailerUrl: String = "",
+    val tmdbRating: String = "",
     val episodesBySeason: Map<Int, List<EpisodeItem>> = emptyMap()
 )
 

@@ -679,6 +679,11 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     ) {
         if (featuredMovie != null) {
             item {
+                LaunchedEffect(featuredMovie.uniqueKey) {
+                    vm.loadHeroTmdb(featuredMovie)
+                }
+                val heroUrl = state.heroTmdb?.backdropUrl?.takeIf { it.isNotBlank() } ?: featuredMovie.iconUrl
+                val heroLogo = state.heroTmdb?.logoUrl?.takeIf { it.isNotBlank() }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -686,8 +691,8 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
-                            .data(featuredMovie.iconUrl)
-                            .size(640, 360)
+                            .data(heroUrl)
+                            .size(720, 405)
                             .crossfade(false)
                             .build(),
                         contentDescription = featuredMovie.name,
@@ -716,14 +721,23 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                             letterSpacing = 2.sp
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            featuredMovie.name,
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (heroLogo != null) {
+                            AsyncImage(
+                                model = heroLogo,
+                                contentDescription = featuredMovie.name,
+                                modifier = Modifier.heightIn(max = 72.dp).widthIn(max = 260.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            Text(
+                                featuredMovie.name,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             TvActionButton(
@@ -732,10 +746,14 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 containerColor = Color.White,
                                 contentColor = Color.Black,
                                 onClick = {
+                                    val fallbacks = featuredMovie.altSources.drop(1).map {
+                                        XtreamApi.movieUrl(it.creds, it.streamId, it.extension)
+                                    }
                                     PlayerActivity.launch(
                                         context,
                                         featuredMovie.name,
-                                        XtreamApi.movieUrl(featuredMovie.creds, featuredMovie.streamId, featuredMovie.extension)
+                                        XtreamApi.movieUrl(featuredMovie.creds, featuredMovie.streamId, featuredMovie.extension),
+                                        extraFallbacks = fallbacks
                                     )
                                 }
                             )
@@ -952,31 +970,78 @@ fun MovieDetailScreen(
         }
 
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(movie.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            val logoUrl = details?.logoUrl?.takeIf { it.isNotBlank() }
+            if (logoUrl != null) {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = movie.name,
+                    modifier = Modifier.heightIn(max = 76.dp).widthIn(max = 280.dp),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text(movie.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
 
+            val shownRating = details?.tmdbRating?.takeIf { it.isNotBlank() }
+                ?: movie.rating.takeIf { it.isNotBlank() && it != "0" }
             val metaParts = listOfNotNull(
                 details?.releaseDate?.takeIf { it.isNotBlank() },
                 details?.duration?.takeIf { it.isNotBlank() },
-                movie.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
+                shownRating?.let { "★ $it" }
             )
             if (metaParts.isNotEmpty()) {
                 Text(metaParts.joinToString("  •  "), color = Color.LightGray, fontSize = 13.sp)
             }
 
-            TvActionButton(
-                text = "Reproducir",
-                icon = Icons.Default.PlayArrow,
-                containerColor = Color.White,
-                contentColor = Color.Black,
+            val sources = remember(movie) { movie.altSources.ifEmpty { listOf(movie) } }
+            var selectedSrcIdx by remember(movie) { mutableStateOf(0) }
+            val activeSrc = sources.getOrElse(selectedSrcIdx) { movie }
+            val trailerUrl = details?.trailerUrl?.takeIf { it.isNotBlank() }
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    PlayerActivity.launch(
-                        context,
-                        movie.name,
-                        XtreamApi.movieUrl(movie.creds, movie.streamId, movie.extension)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TvActionButton(
+                    text = "Reproducir (${activeSrc.creds.hostLabel})",
+                    icon = Icons.Default.PlayArrow,
+                    containerColor = Color.White,
+                    contentColor = Color.Black,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val ordered = listOf(activeSrc) + sources.filterIndexed { i, _ -> i != selectedSrcIdx }
+                        val primary = XtreamApi.movieUrl(ordered.first().creds, ordered.first().streamId, ordered.first().extension)
+                        val fallbacks = ordered.drop(1).map { XtreamApi.movieUrl(it.creds, it.streamId, it.extension) }
+                        PlayerActivity.launch(context, movie.name, primary, extraFallbacks = fallbacks)
+                    }
+                )
+                if (trailerUrl != null) {
+                    TvActionButton(
+                        text = "Tráiler",
+                        icon = Icons.Default.Movie,
+                        containerColor = Color(0xFF272730),
+                        contentColor = Color.White,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)))
+                            }
+                        }
                     )
                 }
-            )
+            }
+
+            if (sources.size > 1) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(sources.size) { idx ->
+                        val src = sources[idx]
+                        TvChip(
+                            label = "${src.creds.hostLabel} · ${src.extension.uppercase()}",
+                            selected = idx == selectedSrcIdx,
+                            onClick = { selectedSrcIdx = idx }
+                        )
+                    }
+                }
+            }
 
             if (isLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = NetflixRed)
@@ -1044,15 +1109,29 @@ fun SeriesDetailScreen(
             ) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Volver", tint = Color.White)
             }
-            Text(
-                series.name,
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
-            )
+            val seriesLogo = details?.logoUrl?.takeIf { it.isNotBlank() }
+            if (seriesLogo != null) {
+                AsyncImage(
+                    model = seriesLogo,
+                    contentDescription = series.name,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(16.dp)
+                        .heightIn(max = 68.dp)
+                        .widthIn(max = 250.dp),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text(
+                    series.name,
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+                )
+            }
         }
 
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -1060,6 +1139,19 @@ fun SeriesDetailScreen(
             if (plot.isNotBlank()) {
                 Text(plot, color = Color(0xFFD4D4D8), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
+            }
+            val seriesTrailer = details?.trailerUrl?.takeIf { it.isNotBlank() }
+            if (seriesTrailer != null) {
+                TvChip(
+                    label = "▶ Ver tráiler",
+                    selected = false,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(seriesTrailer)))
+                        }
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
             }
 
             if (isLoading) {

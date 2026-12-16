@@ -66,7 +66,8 @@ data class MainUiState(
 
     val selectedSeries: SeriesItem? = null,
     val seriesDetails: SeriesDetails? = null,
-    val isLoadingSeriesDetails: Boolean = false
+    val isLoadingSeriesDetails: Boolean = false,
+    val heroTmdb: TmdbEnrichment? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -178,13 +179,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val serverStates = servers.map { creds ->
                 async {
                     try {
-                        ConnectedServer(creds = creds, userInfo = XtreamApi.authenticate(creds))
+                        val t0 = System.currentTimeMillis()
+                        val info = XtreamApi.authenticate(creds)
+                        val lat = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        ConnectedServer(creds = creds, userInfo = info, latencyMs = lat)
                     } catch (e: Exception) {
                         ConnectedServer(creds = creds, error = e.message ?: "Error de conexión")
                     }
                 }
             }.awaitAll()
 
+            val serverScore = serverStates.associate { st ->
+                val active = st.userInfo?.activeCons?.toIntOrNull() ?: 0
+                val maxC = st.userInfo?.maxConnections?.toIntOrNull() ?: 1
+                val penalty = if (active >= maxC) 100_000L else 0L
+                st.creds.id to (st.latencyMs + penalty)
+            }
             val activeCreds = serverStates.filter { it.error == null }.map { it.creds }
             _uiState.value = _uiState.value.copy(
                 connectedServers = serverStates,
@@ -219,12 +229,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val mKey = keyMap[m.categoryKey] ?: m.categoryKey
                         m.copy(mergedCategoryKey = mKey)
                     }
-                    val byCat = mappedMovies.groupBy { it.effectiveCategoryKey }
+                    val groupedMovies = mappedMovies
+                        .groupBy { CategoryNormalizer.titleGroupKey(it.name) }
+                        .values
+                        .map { grp ->
+                            if (grp.size == 1) {
+                                val only = grp[0]
+                                only.copy(allCategoryKeys = setOf(only.effectiveCategoryKey))
+                            } else {
+                                val sortedGrp = grp.sortedWith(
+                                    compareBy<VodMovie> { CategoryNormalizer.isLowQuality(it.name) }
+                                        .thenBy { serverScore[it.creds.id] ?: 9999L }
+                                        .thenBy { it.iconUrl.isBlank() }
+                                )
+                                val best = sortedGrp.first()
+                                val bestIcon = sortedGrp.firstOrNull { it.iconUrl.isNotBlank() }?.iconUrl ?: best.iconUrl
+                                val bestRating = sortedGrp.maxByOrNull { it.ratingValue }?.rating ?: best.rating
+                                val bestRatingVal = sortedGrp.maxOf { it.ratingValue }
+                                val latestAdded = sortedGrp.maxOf { it.added }
+                                val catKeys = sortedGrp.map { it.effectiveCategoryKey }.toSet()
+                                best.copy(
+                                    iconUrl = bestIcon,
+                                    rating = bestRating,
+                                    ratingValue = bestRatingVal,
+                                    added = latestAdded,
+                                    allCategoryKeys = catKeys,
+                                    altSources = sortedGrp
+                                )
+                            }
+                        }
+                    val byCat = HashMap<String, MutableList<VodMovie>>()
+                    for (m in groupedMovies) {
+                        for (ck in m.allCategoryKeys) {
+                            byCat.getOrPut(ck) { ArrayList() }.add(m)
+                        }
+                    }
                     val sec = mergedCats.mapNotNull { cat ->
                         val list = byCat[cat.id]?.sortedByDescending { it.added }?.take(15)
                         if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
                     }.take(12)
-                    Triple(mergedCats, mappedMovies, sec)
+                    Triple(mergedCats, groupedMovies, sec)
                 }
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -244,7 +288,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val mKey = keyMap[s.categoryKey] ?: s.categoryKey
                         s.copy(mergedCategoryKey = mKey)
                     }
-                    mergedCats to mappedSeries
+                    val groupedSeries = mappedSeries
+                        .groupBy { CategoryNormalizer.titleGroupKey(it.name) }
+                        .values
+                        .map { grp ->
+                            if (grp.size == 1) {
+                                val only = grp[0]
+                                only.copy(allCategoryKeys = setOf(only.effectiveCategoryKey))
+                            } else {
+                                val sortedGrp = grp.sortedWith(
+                                    compareBy<SeriesItem> { serverScore[it.creds.id] ?: 9999L }
+                                        .thenBy { it.coverUrl.isBlank() }
+                                )
+                                val best = sortedGrp.first()
+                                val catKeys = sortedGrp.map { it.effectiveCategoryKey }.toSet()
+                                best.copy(
+                                    coverUrl = sortedGrp.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: best.coverUrl,
+                                    lastModified = sortedGrp.maxOf { it.lastModified },
+                                    ratingValue = sortedGrp.maxOf { it.ratingValue },
+                                    allCategoryKeys = catKeys,
+                                    altSources = sortedGrp
+                                )
+                            }
+                        }
+                    mergedCats to groupedSeries
                 }
                 _uiState.value = _uiState.value.copy(
                     seriesCategories = cats,
@@ -336,7 +403,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val order = s.sortOrder
                     val res = withContext(Dispatchers.Default) {
                         val filtered = s.vodMovies.filter { m ->
-                            (catKey == "ALL" || m.effectiveCategoryKey == catKey) &&
+                            (catKey == "ALL" || m.effectiveCategoryKey == catKey || catKey in m.allCategoryKeys) &&
                                 SearchUtils.matches(m.searchNorm, m.searchCompact, normQuery, compactQuery)
                         }
                         when (order) {
@@ -352,7 +419,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val order = s.sortOrder
                     val res = withContext(Dispatchers.Default) {
                         val filtered = s.seriesList.filter { item ->
-                            (catKey == "ALL" || item.effectiveCategoryKey == catKey) &&
+                            (catKey == "ALL" || item.effectiveCategoryKey == catKey || catKey in item.allCategoryKeys) &&
                                 SearchUtils.matches(item.searchNorm, item.searchCompact, normQuery, compactQuery)
                         }
                         when (order) {
@@ -369,6 +436,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadHeroTmdb(movie: VodMovie) {
+        if (!TmdbApi.isEnabled) return
+        viewModelScope.launch {
+            val tmdb = runCatching { TmdbApi.enrichMovie(movie.name) }.getOrNull()
+            if (tmdb != null) {
+                _uiState.value = _uiState.value.copy(heroTmdb = tmdb)
+            }
+        }
+    }
+
     fun openMovie(movie: VodMovie) {
         _uiState.value = _uiState.value.copy(
             selectedMovie = movie,
@@ -377,9 +454,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             try {
-                val details = XtreamApi.getVodInfo(movie.creds, movie.streamId)
+                val iptvDeferred = async { runCatching { XtreamApi.getVodInfo(movie.creds, movie.streamId) }.getOrDefault(VodDetails()) }
+                val tmdbDeferred = async { runCatching { TmdbApi.enrichMovie(movie.name) }.getOrNull() }
+                val iptv = iptvDeferred.await()
+                val tmdb = tmdbDeferred.await()
+                val merged = if (tmdb != null) {
+                    VodDetails(
+                        plot = tmdb.overview.ifBlank { iptv.plot },
+                        genre = tmdb.genres.ifBlank { iptv.genre },
+                        releaseDate = tmdb.year.ifBlank { iptv.releaseDate },
+                        duration = tmdb.runtime.ifBlank { iptv.duration },
+                        director = tmdb.director.ifBlank { iptv.director },
+                        cast = tmdb.cast.ifBlank { iptv.cast },
+                        backdropUrl = tmdb.backdropUrl.ifBlank { iptv.backdropUrl },
+                        logoUrl = tmdb.logoUrl,
+                        trailerUrl = tmdb.trailerUrl,
+                        tmdbRating = tmdb.rating
+                    )
+                } else iptv
                 _uiState.value = _uiState.value.copy(
-                    movieDetails = details,
+                    movieDetails = merged,
                     isLoadingMovieDetails = false
                 )
             } catch (_: Exception) {
@@ -403,9 +497,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             try {
-                val details = XtreamApi.getSeriesInfo(series.creds, series.seriesId)
+                val iptvDeferred = async { XtreamApi.getSeriesInfo(series.creds, series.seriesId) }
+                val tmdbDeferred = async { runCatching { TmdbApi.enrichSeries(series.name, series.releaseDate) }.getOrNull() }
+                val iptv = iptvDeferred.await()
+                val tmdb = tmdbDeferred.await()
+                val merged = if (tmdb != null) {
+                    iptv.copy(
+                        backdropUrl = tmdb.backdropUrl.ifBlank { iptv.backdropUrl },
+                        plot = tmdb.overview.ifBlank { iptv.plot },
+                        genre = tmdb.genres.ifBlank { iptv.genre },
+                        cast = tmdb.cast.ifBlank { iptv.cast },
+                        logoUrl = tmdb.logoUrl,
+                        trailerUrl = tmdb.trailerUrl,
+                        tmdbRating = tmdb.rating
+                    )
+                } else iptv
                 _uiState.value = _uiState.value.copy(
-                    seriesDetails = details,
+                    seriesDetails = merged,
                     isLoadingSeriesDetails = false
                 )
             } catch (e: Exception) {

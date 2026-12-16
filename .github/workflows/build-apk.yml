@@ -29,6 +29,7 @@ jobs:
           XTREAM_SERVER: ${{ secrets.XTREAM_SERVER }}
           XTREAM_USER: ${{ secrets.XTREAM_USER }}
           XTREAM_PASS: ${{ secrets.XTREAM_PASS }}
+          TMDB_CODE: ${{ secrets.TMDB_CODE }}
         run: gradle assembleDebug --no-daemon
 
       - name: Upload APK Artifact
