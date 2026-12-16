@@ -1,7 +1,6 @@
 package com.fortv.player
 
 import android.content.Intent
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
@@ -10,7 +9,15 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.geometry.Offset
+import androidx.annotation.OptIn
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -63,10 +70,10 @@ import com.fortv.player.ui.MainUiState
 import com.fortv.player.ui.SortOrder
 import com.fortv.player.ui.MainViewModel
 
-private val NetflixBg = Color(0xFF09090D)
-private val NetflixCard = Color(0xFF14131A)
-private val NetflixRed = Color(0xFFE11D48)
-private val RoseGold = Color(0xFFE5B8B7)
+private val NetflixBg = Color(0xFF090611)
+private val NetflixCard = Color(0xFF141022)
+private val NetflixRed = Color(0xFF9333EA)
+private val RoseGold = Color(0xFFD8B4FE)
 
 @Composable
 private fun Modifier.tvFocusBox(
@@ -178,76 +185,72 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun SabriIntroOverlay(onFinished: () -> Unit) {
     val context = LocalContext.current
-    val scale = remember { Animatable(0.70f) }
-    val alpha = remember { Animatable(0f) }
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            val uri = Uri.parse("android.resource://${context.packageName}/${R.raw.sabri_intro}")
+            setMediaItem(MediaItem.fromUri(uri))
+            repeatMode = Player.REPEAT_MODE_OFF
+            playWhenReady = true
+            prepare()
+        }
+    }
 
-    DisposableEffect(Unit) {
-        val mp = runCatching { MediaPlayer.create(context, R.raw.sabri_intro) }.getOrNull()
-        runCatching { mp?.start() }
-        onDispose {
-            runCatching {
-                mp?.stop()
-                mp?.release()
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    onFinished()
+                }
             }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                onFinished()
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
         }
     }
 
     LaunchedEffect(Unit) {
-        alpha.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-        scale.animateTo(1.06f, animationSpec = tween(750, easing = FastOutSlowInEasing))
-        scale.animateTo(1.0f, animationSpec = tween(350))
-        delay(550)
+        delay(11_500L)
         onFinished()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF2D0A18), Color(0xFF09090D))
-                )
-            )
-            .clickable(onClick = onFinished),
-        contentAlignment = Alignment.Center
+            .background(Color(0xFF07040E))
+            .clickable(onClick = onFinished)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.scale(scale.value)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(116.dp)
-                    .clip(CircleShape)
-                    .border(2.5.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), CircleShape)
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.sabri_avatar),
-                    contentDescription = "Sabri Player",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "SABRI PLAYER",
-                color = Color.White.copy(alpha = alpha.value),
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 5.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "TU CINE EN CASA",
-                color = RoseGold.copy(alpha = alpha.value * 0.9f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.sp
-            )
-        }
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setKeepContentOnPlayerReset(true)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        Text(
+            "Saltar intro",
+            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(18.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x66000000))
+                .clickable(onClick = onFinished)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
     }
 }
 
@@ -369,16 +372,17 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Image(
-            painter = painterResource(id = R.drawable.sabri_avatar),
-            contentDescription = "Sabri",
-            modifier = Modifier.size(104.dp).clip(CircleShape).border(2.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), CircleShape),
+            painter = painterResource(id = R.drawable.sabri_banner),
+            contentDescription = "Sabri Player",
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .height(132.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(1.5.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), RoundedCornerShape(16.dp)),
             contentScale = ContentScale.Crop
         )
-        Spacer(Modifier.height(14.dp))
-        Text("SABRI PLAYER", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = NetflixRed, letterSpacing = 2.sp)
-        Spacer(Modifier.height(4.dp))
-        Text("Películas, Series y TV en vivo al instante", fontSize = 14.sp, color = Color.Gray)
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(18.dp))
 
         Column(modifier = Modifier.widthIn(max = 460.dp)) {
             OutlinedTextField(
