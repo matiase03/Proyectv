@@ -40,7 +40,7 @@ data class CategoryItem(
     val name: String,
     val serverId: String
 ) {
-    val uniqueKey: String get() = "${serverId}_$id"
+    val uniqueKey: String get() = if (serverId == "merged") id else "${serverId}_$id"
 }
 
 data class LiveChannel(
@@ -50,9 +50,11 @@ data class LiveChannel(
     val categoryId: String,
     val creds: XtreamCredentials,
     val searchNorm: String = "",
-    val searchCompact: String = ""
+    val searchCompact: String = "",
+    val mergedCategoryKey: String = ""
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
+    val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }
     val uniqueKey: String get() = "${creds.id}_$streamId"
 }
 
@@ -67,9 +69,11 @@ data class VodMovie(
     val added: Long = 0L,
     val ratingValue: Double = 0.0,
     val searchNorm: String = "",
-    val searchCompact: String = ""
+    val searchCompact: String = "",
+    val mergedCategoryKey: String = ""
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
+    val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }
     val uniqueKey: String get() = "${creds.id}_$streamId"
 }
 
@@ -96,9 +100,11 @@ data class SeriesItem(
     val lastModified: Long = 0L,
     val ratingValue: Double = 0.0,
     val searchNorm: String = "",
-    val searchCompact: String = ""
+    val searchCompact: String = "",
+    val mergedCategoryKey: String = ""
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
+    val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }
     val uniqueKey: String get() = "${creds.id}_$seriesId"
 }
 

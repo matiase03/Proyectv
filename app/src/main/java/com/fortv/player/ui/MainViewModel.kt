@@ -192,15 +192,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (activeCreds.isEmpty()) return@launch
 
+            fun mergeAndSortCategories(rawCats: List<CategoryItem>): Pair<List<CategoryItem>, Map<String, String>> {
+                val rawToMerged = HashMap<String, String>(rawCats.size * 2)
+                val mergedByKey = LinkedHashMap<String, CategoryItem>()
+                for (c in rawCats) {
+                    val cleanName = CategoryNormalizer.cleanDisplayName(c.name)
+                    val mKey = CategoryNormalizer.mergedKey(cleanName)
+                    rawToMerged[c.uniqueKey] = mKey
+                    if (!mergedByKey.containsKey(mKey)) {
+                        mergedByKey[mKey] = CategoryItem(id = mKey, name = cleanName, serverId = "merged")
+                    }
+                }
+                val sorted = mergedByKey.values.sortedWith(
+                    compareBy<CategoryItem> { CategoryNormalizer.sortPriority(it.name).first }
+                        .thenBy { CategoryNormalizer.sortPriority(it.name).second }
+                )
+                return sorted to rawToMerged
+            }
+
             val vodJob = async {
-                val cats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val movies = activeCreds.map { async { XtreamApi.getVodStreams(it) } }.awaitAll().flatten()
-                val sections = withContext(Dispatchers.Default) {
-                    val byCat = movies.groupBy { it.categoryKey }
-                    cats.mapNotNull { cat ->
-                        val list = byCat[cat.uniqueKey]?.sortedByDescending { it.added }?.take(15)
+                val rawCats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val rawMovies = activeCreds.map { async { XtreamApi.getVodStreams(it) } }.awaitAll().flatten()
+                val (cats, movies, sections) = withContext(Dispatchers.Default) {
+                    val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
+                    val mappedMovies = rawMovies.map { m ->
+                        val mKey = keyMap[m.categoryKey] ?: m.categoryKey
+                        m.copy(mergedCategoryKey = mKey)
+                    }
+                    val byCat = mappedMovies.groupBy { it.effectiveCategoryKey }
+                    val sec = mergedCats.mapNotNull { cat ->
+                        val list = byCat[cat.id]?.sortedByDescending { it.added }?.take(15)
                         if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
                     }.take(12)
+                    Triple(mergedCats, mappedMovies, sec)
                 }
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -212,8 +236,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val seriesJob = async {
-                val cats = activeCreds.map { async { runCatching { XtreamApi.getSeriesCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val series = activeCreds.map { async { runCatching { XtreamApi.getSeries(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val rawCats = activeCreds.map { async { runCatching { XtreamApi.getSeriesCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val rawSeries = activeCreds.map { async { runCatching { XtreamApi.getSeries(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val (cats, series) = withContext(Dispatchers.Default) {
+                    val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
+                    val mappedSeries = rawSeries.map { s ->
+                        val mKey = keyMap[s.categoryKey] ?: s.categoryKey
+                        s.copy(mergedCategoryKey = mKey)
+                    }
+                    mergedCats to mappedSeries
+                }
                 _uiState.value = _uiState.value.copy(
                     seriesCategories = cats,
                     seriesList = series,
@@ -222,8 +254,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val liveJob = async {
-                val cats = activeCreds.map { async { runCatching { XtreamApi.getLiveCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val channels = activeCreds.map { async { runCatching { XtreamApi.getLiveStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val rawCats = activeCreds.map { async { runCatching { XtreamApi.getLiveCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val rawChannels = activeCreds.map { async { runCatching { XtreamApi.getLiveStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val (cats, channels) = withContext(Dispatchers.Default) {
+                    val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
+                    val mappedChannels = rawChannels.map { ch ->
+                        val mKey = keyMap[ch.categoryKey] ?: ch.categoryKey
+                        ch.copy(mergedCategoryKey = mKey)
+                    }
+                    mergedCats to mappedChannels
+                }
                 _uiState.value = _uiState.value.copy(
                     liveCategories = cats,
                     liveChannels = channels,
@@ -286,7 +326,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 HomeTab.LIVE -> {
                     val res = withContext(Dispatchers.Default) {
                         s.liveChannels.filter { ch ->
-                            (catKey == "ALL" || ch.categoryKey == catKey) &&
+                            (catKey == "ALL" || ch.effectiveCategoryKey == catKey) &&
                                 SearchUtils.matches(ch.searchNorm, ch.searchCompact, normQuery, compactQuery)
                         }
                     }
@@ -296,7 +336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val order = s.sortOrder
                     val res = withContext(Dispatchers.Default) {
                         val filtered = s.vodMovies.filter { m ->
-                            (catKey == "ALL" || m.categoryKey == catKey) &&
+                            (catKey == "ALL" || m.effectiveCategoryKey == catKey) &&
                                 SearchUtils.matches(m.searchNorm, m.searchCompact, normQuery, compactQuery)
                         }
                         when (order) {
@@ -312,7 +352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val order = s.sortOrder
                     val res = withContext(Dispatchers.Default) {
                         val filtered = s.seriesList.filter { item ->
-                            (catKey == "ALL" || item.categoryKey == catKey) &&
+                            (catKey == "ALL" || item.effectiveCategoryKey == catKey) &&
                                 SearchUtils.matches(item.searchNorm, item.searchCompact, normQuery, compactQuery)
                         }
                         when (order) {

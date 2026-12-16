@@ -41,3 +41,49 @@ object SearchUtils {
         return false
     }
 }
+
+object CategoryNormalizer {
+    private val prefixTags = Regex("^(\\|[^|]+\\||\\[[^\\]]+\\]|\\([^)]+\\))\\s*")
+    private val allowedChars = Regex("[^\\p{L}\\p{N}\\s&+.:-]")
+    private val multiSpace = Regex("\\s+")
+    private val yearRegex = Regex("\\b(20\\d{2})\\b")
+
+    fun cleanDisplayName(raw: String): String {
+        var s = raw.trim()
+        // Strip leading [TAG] or |TAG| prefixes
+        for (i in 0..2) {
+            s = prefixTags.replace(s, "").trim()
+        }
+        // Strip emojis/symbols (stars, crosses, Xs, bullets)
+        s = allowedChars.replace(s, " ")
+        s = multiSpace.replace(s, " ").trim()
+        // Fix common typo
+        s = s.replace("Comedía", "Comedia").replace("comedía", "comedia")
+        return s.ifBlank { raw.trim() }
+    }
+
+    fun mergedKey(cleanName: String): String {
+        return "merged_" + SearchUtils.normalize(cleanName)
+    }
+
+    fun sortPriority(cleanName: String): Pair<Int, String> {
+        val norm = SearchUtils.normalize(cleanName)
+        val year = yearRegex.find(norm)?.groupValues?.get(1)?.toIntOrNull()
+        return when {
+            norm.contains("adulto") || norm.contains("hentai") || norm.contains("xxx") ->
+                Pair(6000, norm)
+            norm.startsWith("estreno") ->
+                Pair(100 + (3000 - (year ?: 2026)), norm)
+            (norm.startsWith("pelicula") || norm.startsWith("cine") || norm.startsWith("series")) && year != null ->
+                Pair(200 + (3000 - year), norm)
+            listOf("netflix", "disney", "hbo", "amazon", "prime", "apple", "paramount", "star plus", "starz", "hulu", "fox", "marvel", "dc").any { norm.contains(it) } ->
+                Pair(1000, norm)
+            listOf("accion", "aventura", "ciencia ficcion", "crimen", "suspenso", "terror", "comedia", "drama", "romance", "infantiles", "anime", "documentales", "conciertos", "western", "clasicos", "retro", "policiales").any { norm.contains(it) } ->
+                Pair(2000, norm)
+            norm.startsWith("saga ") ->
+                Pair(4000, norm)
+            else ->
+                Pair(3000, norm)
+        }
+    }
+}
