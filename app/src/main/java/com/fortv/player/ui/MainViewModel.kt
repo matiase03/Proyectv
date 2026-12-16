@@ -123,7 +123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loginFirstServer(serverUrl: String, username: String, password: String) {
-        _uiState.value = _uiState.value.copy(isLoading = !silent, error = null)
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             try {
                 val resolvedCreds = authenticateSmart(serverUrl, username, password)
@@ -268,7 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadAllServers(servers: List<XtreamCredentials>, silent: Boolean = false) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            _uiState.value = _uiState.value.copy(isLoading = !silent, error = null)
 
             val serverStates = servers.map { creds ->
                 async {
