@@ -5,8 +5,11 @@ import android.util.JsonToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.Inet4Address
+import java.net.InetAddress
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStreamReader
@@ -15,10 +18,59 @@ import java.util.concurrent.TimeUnit
 
 object XtreamApi {
 
+    private val dohClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+
+    private val smartDns = object : Dns {
+        private val dohCache = java.util.concurrent.ConcurrentHashMap<String, List<InetAddress>>()
+
+        override fun lookup(hostname: String): List<InetAddress> {
+            val sys = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull().orEmpty()
+            if (sys.isNotEmpty()) {
+                return sys.sortedBy { it !is Inet4Address }
+            }
+            dohCache[hostname]?.let { return it }
+            val dohResolved = resolveViaCloudflare(hostname)
+            if (dohResolved.isNotEmpty()) {
+                dohCache[hostname] = dohResolved
+                return dohResolved
+            }
+            return Dns.SYSTEM.lookup(hostname)
+        }
+
+        private fun resolveViaCloudflare(hostname: String): List<InetAddress> {
+            return runCatching {
+                val url = "https://1.1.1.1/dns-query?name=${URLEncoder.encode(hostname, "UTF-8")}&type=A"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/dns-json")
+                    .build()
+                dohClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return emptyList()
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val ans = json.optJSONArray("Answer") ?: return emptyList()
+                    buildList {
+                        for (i in 0 until ans.length()) {
+                            val o = ans.optJSONObject(i) ?: continue
+                            if (o.optInt("type") == 1) {
+                                val ip = o.optString("data")
+                                if (ip.isNotBlank()) add(InetAddress.getByName(ip))
+                            }
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
     val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(smartDns)
         .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(18, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()

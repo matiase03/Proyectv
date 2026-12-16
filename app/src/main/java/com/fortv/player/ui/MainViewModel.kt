@@ -206,9 +206,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 st.creds.id to (st.latencyMs + penalty)
             }
             val activeCreds = serverStates.filter { it.error == null }.map { it.creds }
+            val firstErr = serverStates.firstNotNullOfOrNull { it.error }
             _uiState.value = _uiState.value.copy(
                 connectedServers = serverStates,
-                isLoading = activeCreds.isNotEmpty()
+                isLoading = activeCreds.isNotEmpty(),
+                error = if (activeCreds.isEmpty()) (firstErr ?: "No se pudo conectar al servidor") else null
             )
             if (activeCreds.isEmpty()) return@launch
 
@@ -236,7 +238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val vodJob = async {
                 val rawCats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val rawMovies = activeCreds.map { async { XtreamApi.getVodStreams(it) } }.awaitAll().flatten()
+                val rawMovies = activeCreds.map { async { runCatching { XtreamApi.getVodStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
                 val tmdbMap = tmdbMoviesDef.await()
                 val result = withContext(Dispatchers.Default) {
                     val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
@@ -319,6 +321,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     trendingMovies = trending
                 )
             }
+            runCatching { vodJob.await() }.onFailure {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = "Error cargando películas: ${it.message}")
+            }
 
             val seriesJob = async {
                 val rawCats = activeCreds.map { async { runCatching { XtreamApi.getSeriesCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
@@ -398,7 +403,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
-                awaitAll(vodJob, seriesJob, liveJob)
+                awaitAll(seriesJob, liveJob)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,

@@ -626,12 +626,19 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
         }
 
         if (!state.error.isNullOrBlank() && state.activeTab != HomeTab.ACCOUNT) {
-            Text(
-                state.error,
-                color = Color(0xFFF87171),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    state.error,
+                    color = Color(0xFFF87171),
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                TvChip(label = "Reintentar", selected = true, onClick = { vm.refresh() })
+            }
         }
 
         if (state.isLoading && state.activeTab != HomeTab.ACCOUNT) {
