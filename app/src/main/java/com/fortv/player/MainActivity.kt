@@ -1043,6 +1043,22 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             n.contains("acci") || n.contains("come") || n.contains("terr") || n.contains("dram") || n.contains("anim") || n.contains("infan") || n.contains("cienc") || n.contains("susp")
         }.take(8)
     }
+    var terrorSeed by remember { mutableStateOf(0) }
+    val randomHorror = remember(state.vodMovies, state.vodCategories, terrorSeed) {
+        val horrorCatKeys = state.vodCategories
+            .filter {
+                val n = it.name.lowercase()
+                n.contains("terror") || n.contains("horror") || n.contains("miedo") ||
+                    n.contains("freddy") || n.contains("jason") || n.contains("chucky") ||
+                    n.contains("jigsaw") || n.contains("insidious") || n.contains("jeepers")
+            }
+            .map { it.uniqueKey }
+            .toSet()
+        state.vodMovies
+            .filter { m -> m.effectiveCategoryKey in horrorCatKeys || m.allCategoryKeys.any { it in horrorCatKeys } }
+            .shuffled()
+            .take(15)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1269,6 +1285,31 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (randomHorror.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader("Noche de Terror · Al azar", "Mezclar") {
+                        terrorSeed++
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(randomHorror, key = { "hor_${terrorSeed}_${it.uniqueKey}" }) { movie ->
+                            Box(Modifier.width(126.dp)) {
+                                PosterCard(
+                                    title = movie.name,
+                                    imageUrl = movie.iconUrl,
+                                    rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
+                                    onClick = { vm.openMovie(movie) }
                                 )
                             }
                         }

@@ -91,7 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val saved = prefs.getServers()
         if (saved.isNotEmpty()) {
             _uiState.value = _uiState.value.copy(isLoggedIn = true)
-            loadAllServers(saved)
+            bootWithCache(saved)
         }
     }
 
@@ -123,7 +123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loginFirstServer(serverUrl: String, username: String, password: String) {
-        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        _uiState.value = _uiState.value.copy(isLoading = !silent, error = null)
         viewModelScope.launch {
             try {
                 val resolvedCreds = authenticateSmart(serverUrl, username, password)
@@ -181,7 +181,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun loadAllServers(servers: List<XtreamCredentials>) {
+    private fun buildHomeSections(cats: List<CategoryItem>, movies: List<VodMovie>): List<HomeSection> {
+        val byCat = HashMap<String, MutableList<VodMovie>>()
+        for (m in movies) {
+            for (ck in m.allCategoryKeys) {
+                byCat.getOrPut(ck) { ArrayList() }.add(m)
+            }
+        }
+        return cats.mapNotNull { cat ->
+            val list = byCat[cat.id]?.sortedByDescending { it.added }?.take(15)
+            if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
+        }.take(12)
+    }
+
+    private fun bootWithCache(servers: List<XtreamCredentials>) {
+        viewModelScope.launch {
+            val cached = CatalogCache.load(getApplication(), servers)
+            if (cached != null) {
+                val sections = withContext(Dispatchers.Default) {
+                    buildHomeSections(cached.vodCategories, cached.vodMovies)
+                }
+                val trendingMov = cached.vodMovies.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25)
+                val trendingSer = cached.seriesList.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25)
+                _uiState.value = _uiState.value.copy(
+                    isLoggedIn = true,
+                    isLoading = false,
+                    connectedServers = servers.map { ConnectedServer(creds = it) },
+                    vodCategories = cached.vodCategories,
+                    vodMovies = cached.vodMovies,
+                    filteredVodMovies = cached.vodMovies,
+                    homeSections = sections,
+                    trendingMovies = trendingMov,
+                    seriesCategories = cached.seriesCategories,
+                    seriesList = cached.seriesList,
+                    filteredSeriesList = cached.seriesList,
+                    trendingSeries = trendingSer,
+                    liveCategories = cached.liveCategories,
+                    liveChannels = cached.liveChannels,
+                    filteredLiveChannels = cached.liveChannels
+                )
+                launch {
+                    val tmdbMov = async { runCatching { TmdbApi.fetchTrendingMovieMap() }.getOrDefault(emptyMap()) }
+                    val tmdbSer = async { runCatching { TmdbApi.fetchTrendingSeriesMap() }.getOrDefault(emptyMap()) }
+                    val actors = async { runCatching { TmdbApi.fetchPopularActors() }.getOrDefault(emptyList()) }
+                    val mMap = tmdbMov.await()
+                    val sMap = tmdbSer.await()
+                    val actList = actors.await()
+                    val cur = _uiState.value
+                    val updMovies = if (mMap.isNotEmpty()) {
+                        withContext(Dispatchers.Default) {
+                            cur.vodMovies.map { m ->
+                                val hit = mMap[CategoryNormalizer.tmdbMatchKey(m.name)]
+                                if (hit != null) m.copy(tmdbRank = hit.rank, tmdbRating = hit.rating, tmdbRatingValue = hit.ratingValue, iconUrl = m.iconUrl.ifBlank { hit.posterUrl })
+                                else m.copy(tmdbRank = Int.MAX_VALUE)
+                            }
+                        }
+                    } else cur.vodMovies
+                    val updSeries = if (sMap.isNotEmpty()) {
+                        withContext(Dispatchers.Default) {
+                            cur.seriesList.map { s ->
+                                val hit = sMap[CategoryNormalizer.tmdbMatchKey(s.name)]
+                                if (hit != null) s.copy(tmdbRank = hit.rank, tmdbRating = hit.rating, tmdbRatingValue = hit.ratingValue, coverUrl = s.coverUrl.ifBlank { hit.posterUrl })
+                                else s.copy(tmdbRank = Int.MAX_VALUE)
+                            }
+                        }
+                    } else cur.seriesList
+                    _uiState.value = _uiState.value.copy(
+                        vodMovies = updMovies,
+                        trendingMovies = updMovies.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25),
+                        seriesList = updSeries,
+                        trendingSeries = updSeries.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25),
+                        popularActors = actList.ifEmpty { cur.popularActors }
+                    )
+                    scheduleFilter(immediate = true)
+                }
+                val ageMs = System.currentTimeMillis() - cached.timestampMs
+                if (ageMs > 6 * 3600 * 1000L) {
+                    loadAllServers(servers, silent = true)
+                }
+            } else {
+                loadAllServers(servers, silent = false)
+            }
+        }
+    }
+
+    private fun loadAllServers(servers: List<XtreamCredentials>, silent: Boolean = false) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
@@ -209,8 +293,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val firstErr = serverStates.firstNotNullOfOrNull { it.error }
             _uiState.value = _uiState.value.copy(
                 connectedServers = serverStates,
-                isLoading = activeCreds.isNotEmpty(),
-                error = if (activeCreds.isEmpty()) (firstErr ?: "No se pudo conectar al servidor") else null
+                isLoading = !silent && activeCreds.isNotEmpty(),
+                error = if (!silent && activeCreds.isEmpty()) (firstErr ?: "No se pudo conectar al servidor") else null
             )
             if (activeCreds.isEmpty()) return@launch
 
@@ -412,6 +496,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.value = _uiState.value.copy(isLoading = false)
             scheduleFilter(immediate = true)
+            val snap = _uiState.value
+            CatalogCache.save(
+                getApplication(),
+                snap.vodCategories, snap.vodMovies,
+                snap.seriesCategories, snap.seriesList,
+                snap.liveCategories, snap.liveChannels
+            )
         }
     }
 
@@ -609,6 +700,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadJob?.cancel()
         filterJob?.cancel()
         prefs.clear()
+        CatalogCache.clear(getApplication())
         _uiState.value = MainUiState()
     }
 }
