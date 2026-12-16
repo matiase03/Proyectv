@@ -1043,6 +1043,27 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             n.contains("acci") || n.contains("come") || n.contains("terr") || n.contains("dram") || n.contains("anim") || n.contains("infan") || n.contains("cienc") || n.contains("susp")
         }.take(8)
     }
+    var xmasSeed by remember { mutableStateOf(0) }
+    val randomChristmas = remember(state.vodMovies, state.vodCategories, xmasSeed) {
+        val xmasCatKeys = state.vodCategories
+            .filter {
+                val n = it.name.lowercase()
+                n.contains("navidad") || n.contains("christmas") || n.contains("noel")
+            }
+            .map { it.uniqueKey }
+            .toSet()
+        state.vodMovies
+            .filter { m ->
+                val t = m.searchNorm
+                m.effectiveCategoryKey in xmasCatKeys ||
+                    m.allCategoryKeys.any { it in xmasCatKeys } ||
+                    t.contains("navidad") || t.contains("christmas") || t.contains("grinch") ||
+                    t.contains("santa claus") || t.contains("pobre angelito") || t.contains("home alone") ||
+                    t.contains("klaus") || t.contains("expreso polar") || t.contains("polar express")
+            }
+            .shuffled()
+            .take(15)
+    }
     var terrorSeed by remember { mutableStateOf(0) }
     val randomHorror = remember(state.vodMovies, state.vodCategories, terrorSeed) {
         val horrorCatKeys = state.vodCategories
@@ -1285,6 +1306,31 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (randomChristmas.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader("Especial Navidad · Al azar", "Mezclar") {
+                        xmasSeed++
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(randomChristmas, key = { "xmas_${xmasSeed}_${it.uniqueKey}" }) { movie ->
+                            Box(Modifier.width(126.dp)) {
+                                PosterCard(
+                                    title = movie.name,
+                                    imageUrl = movie.iconUrl,
+                                    rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
+                                    onClick = { vm.openMovie(movie) }
                                 )
                             }
                         }
