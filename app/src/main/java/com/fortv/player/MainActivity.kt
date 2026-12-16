@@ -1,8 +1,20 @@
 package com.fortv.player
 
 import android.content.Intent
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -269,6 +281,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     when {
         !state.isLoggedIn -> {
             LoginScreen(
@@ -299,6 +312,13 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         else -> {
             HomeScreen(state = state, vm = vm)
         }
+    }
+    AnimatedVisibility(
+        visible = showIntro,
+        exit = fadeOut(animationSpec = tween(420))
+    ) {
+        SabriIntroOverlay(onFinished = { showIntro = false })
+    }
     }
 }
 
@@ -412,12 +432,6 @@ fun LoginScreen(
                     }
                 )
             }
-        }
-        AnimatedVisibility(
-            visible = showIntro,
-            exit = fadeOut(animationSpec = tween(420))
-        ) {
-            SabriIntroOverlay(onFinished = { showIntro = false })
         }
     }
 }
@@ -696,7 +710,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                         if (state.popularActors.isNotEmpty() && state.searchQuery.isBlank()) {
                             PopularActorsRow(
                                 actors = state.popularActors,
-                                onActorClick = { vm.setSearchQuery(it.name) }
+                                onActorClick = { vm.setSearch(it.name) }
                             )
                         }
                         SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
