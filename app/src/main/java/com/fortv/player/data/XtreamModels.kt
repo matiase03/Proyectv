@@ -73,7 +73,10 @@ data class VodMovie(
     val searchCompact: String = "",
     val mergedCategoryKey: String = "",
     val allCategoryKeys: Set<String> = emptySet(),
-    val altSources: List<VodMovie> = emptyList()
+    val altSources: List<VodMovie> = emptyList(),
+    val tmdbRank: Int = Int.MAX_VALUE,
+    val tmdbRating: String = "",
+    val tmdbRatingValue: Double = 0.0
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }
@@ -109,7 +112,10 @@ data class SeriesItem(
     val searchCompact: String = "",
     val mergedCategoryKey: String = "",
     val allCategoryKeys: Set<String> = emptySet(),
-    val altSources: List<SeriesItem> = emptyList()
+    val altSources: List<SeriesItem> = emptyList(),
+    val tmdbRank: Int = Int.MAX_VALUE,
+    val tmdbRating: String = "",
+    val tmdbRatingValue: Double = 0.0
 ) {
     val categoryKey: String get() = "${creds.id}_$categoryId"
     val effectiveCategoryKey: String get() = mergedCategoryKey.ifEmpty { categoryKey }

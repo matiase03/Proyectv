@@ -67,7 +67,9 @@ data class MainUiState(
     val selectedSeries: SeriesItem? = null,
     val seriesDetails: SeriesDetails? = null,
     val isLoadingSeriesDetails: Boolean = false,
-    val heroTmdb: TmdbEnrichment? = null
+    val heroTmdb: TmdbEnrichment? = null,
+    val trendingMovies: List<VodMovie> = emptyList(),
+    val trendingSeries: List<SeriesItem> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -220,10 +222,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return sorted to rawToMerged
             }
 
+            val tmdbMoviesDef = async { runCatching { TmdbApi.fetchTrendingMovieMap() }.getOrDefault(emptyMap()) }
+            val tmdbSeriesDef = async { runCatching { TmdbApi.fetchTrendingSeriesMap() }.getOrDefault(emptyMap()) }
+
             val vodJob = async {
                 val rawCats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
                 val rawMovies = activeCreds.map { async { XtreamApi.getVodStreams(it) } }.awaitAll().flatten()
-                val (cats, movies, sections) = withContext(Dispatchers.Default) {
+                val tmdbMap = tmdbMoviesDef.await()
+                val result = withContext(Dispatchers.Default) {
                     val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
                     val mappedMovies = rawMovies.map { m ->
                         val mKey = keyMap[m.categoryKey] ?: m.categoryKey
@@ -268,20 +274,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val list = byCat[cat.id]?.sortedByDescending { it.added }?.take(15)
                         if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
                     }.take(12)
-                    Triple(mergedCats, groupedMovies, sec)
+                    val enrichedMovies = if (tmdbMap.isNotEmpty()) {
+                        groupedMovies.map { m ->
+                            val hit = tmdbMap[CategoryNormalizer.titleGroupKey(m.name)]
+                            if (hit != null) {
+                                m.copy(
+                                    tmdbRank = hit.rank,
+                                    tmdbRating = hit.rating,
+                                    tmdbRatingValue = hit.ratingValue,
+                                    iconUrl = m.iconUrl.ifBlank { hit.posterUrl }
+                                )
+                            } else m
+                        }
+                    } else groupedMovies
+                    val trendingList = enrichedMovies
+                        .filter { it.tmdbRank < Int.MAX_VALUE }
+                        .sortedBy { it.tmdbRank }
+                        .take(25)
+                    listOf(mergedCats, enrichedMovies, sec, trendingList)
                 }
+                @Suppress("UNCHECKED_CAST")
+                val cats = result[0] as List<CategoryItem>
+                @Suppress("UNCHECKED_CAST")
+                val movies = result[1] as List<VodMovie>
+                @Suppress("UNCHECKED_CAST")
+                val sections = result[2] as List<HomeSection>
+                @Suppress("UNCHECKED_CAST")
+                val trending = result[3] as List<VodMovie>
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     vodCategories = cats,
                     vodMovies = movies,
                     filteredVodMovies = movies,
-                    homeSections = sections
+                    homeSections = sections,
+                    trendingMovies = trending
                 )
             }
 
             val seriesJob = async {
                 val rawCats = activeCreds.map { async { runCatching { XtreamApi.getSeriesCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
                 val rawSeries = activeCreds.map { async { runCatching { XtreamApi.getSeries(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                val tmdbSeriesMap = tmdbSeriesDef.await()
                 val (cats, series) = withContext(Dispatchers.Default) {
                     val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
                     val mappedSeries = rawSeries.map { s ->
@@ -311,12 +344,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         }
-                    mergedCats to groupedSeries
+                    val enrichedSeries = if (tmdbSeriesMap.isNotEmpty()) {
+                        groupedSeries.map { s ->
+                            val hit = tmdbSeriesMap[CategoryNormalizer.titleGroupKey(s.name)]
+                            if (hit != null) {
+                                s.copy(
+                                    tmdbRank = hit.rank,
+                                    tmdbRating = hit.rating,
+                                    tmdbRatingValue = hit.ratingValue,
+                                    coverUrl = s.coverUrl.ifBlank { hit.posterUrl }
+                                )
+                            } else s
+                        }
+                    } else groupedSeries
+                    mergedCats to enrichedSeries
                 }
+                val trendingSer = series.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25)
                 _uiState.value = _uiState.value.copy(
                     seriesCategories = cats,
                     seriesList = series,
-                    filteredSeriesList = series
+                    filteredSeriesList = series,
+                    trendingSeries = trendingSer
                 )
             }
 
@@ -408,7 +456,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         when (order) {
                             SortOrder.RECENT -> filtered.sortedByDescending { it.added }
-                            SortOrder.POPULAR -> filtered.sortedByDescending { it.ratingValue }
+                            SortOrder.POPULAR -> filtered.sortedWith(compareBy<VodMovie> { it.tmdbRank }.thenByDescending { it.tmdbRatingValue }.thenByDescending { it.ratingValue })
                             SortOrder.AZ -> filtered.sortedBy { it.searchNorm }
                             SortOrder.ORIGINAL -> filtered
                         }
@@ -424,7 +472,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         when (order) {
                             SortOrder.RECENT -> filtered.sortedByDescending { it.lastModified }
-                            SortOrder.POPULAR -> filtered.sortedByDescending { it.ratingValue }
+                            SortOrder.POPULAR -> filtered.sortedWith(compareBy<SeriesItem> { it.tmdbRank }.thenByDescending { it.tmdbRatingValue }.thenByDescending { it.ratingValue })
                             SortOrder.AZ -> filtered.sortedBy { it.searchNorm }
                             SortOrder.ORIGINAL -> filtered
                         }

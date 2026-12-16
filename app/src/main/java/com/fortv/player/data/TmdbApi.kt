@@ -218,4 +218,64 @@ object TmdbApi {
             runtime = runtime
         )
     }
+
+    data class TrendingMatch(
+        val rank: Int,
+        val rating: String,
+        val ratingValue: Double,
+        val posterUrl: String
+    )
+
+    suspend fun fetchTrendingMovieMap(): Map<String, TrendingMatch> = withContext(Dispatchers.IO) {
+        if (!isEnabled) return@withContext emptyMap()
+        val paths = listOf(
+            "/trending/movie/week?language=es-MX&page=1",
+            "/movie/popular?language=es-MX&page=1",
+            "/movie/popular?language=es-MX&page=2",
+            "/movie/top_rated?language=es-MX&page=1"
+        )
+        buildTrendingMap(paths, isMovie = true)
+    }
+
+    suspend fun fetchTrendingSeriesMap(): Map<String, TrendingMatch> = withContext(Dispatchers.IO) {
+        if (!isEnabled) return@withContext emptyMap()
+        val paths = listOf(
+            "/trending/tv/week?language=es-MX&page=1",
+            "/tv/popular?language=es-MX&page=1",
+            "/tv/popular?language=es-MX&page=2",
+            "/tv/top_rated?language=es-MX&page=1"
+        )
+        buildTrendingMap(paths, isMovie = false)
+    }
+
+    private fun buildTrendingMap(paths: List<String>, isMovie: Boolean): Map<String, TrendingMatch> {
+        val map = HashMap<String, TrendingMatch>()
+        var rank = 0
+        for (path in paths) {
+            val json = fetchTmdbJson(path) ?: continue
+            val arr = json.optJSONArray("results") ?: continue
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val title = if (isMovie) obj.optString("title", "") else obj.optString("name", "")
+                val origTitle = if (isMovie) obj.optString("original_title", "") else obj.optString("original_name", "")
+                val vote = obj.optDouble("vote_average", 0.0)
+                val ratingStr = if (vote > 0.0) String.format(Locale.US, "%.1f", vote) else ""
+                val poster = obj.optString("poster_path", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { "$IMG_POSTER$it" }
+                    .orEmpty()
+                val entry = TrendingMatch(
+                    rank = rank++,
+                    rating = ratingStr,
+                    ratingValue = vote,
+                    posterUrl = poster
+                )
+                val k1 = CategoryNormalizer.titleGroupKey(title)
+                if (k1.isNotBlank() && !map.containsKey(k1)) map[k1] = entry
+                val k2 = CategoryNormalizer.titleGroupKey(origTitle)
+                if (k2.isNotBlank() && !map.containsKey(k2)) map[k2] = entry
+            }
+        }
+        return map
+    }
 }

@@ -615,7 +615,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                                 PosterCard(
                                     title = movie.name,
                                     imageUrl = movie.iconUrl,
-                                    rating = movie.rating,
+                                    rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
                                     onClick = { vm.openMovie(movie) }
                                 )
                             }
@@ -641,7 +641,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                                 PosterCard(
                                     title = series.name,
                                     imageUrl = series.coverUrl,
-                                    rating = series.rating,
+                                    rating = series.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else series.rating },
                                     onClick = { vm.openSeries(series) }
                                 )
                             }
@@ -667,8 +667,9 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
 @Composable
 fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
-    val featuredMovie = remember(state.vodMovies) {
-        state.vodMovies.filter { it.iconUrl.isNotBlank() }.maxByOrNull { it.added }
+    val featuredMovie = remember(state.vodMovies, state.trendingMovies) {
+        state.trendingMovies.firstOrNull { it.iconUrl.isNotBlank() }
+            ?: state.vodMovies.filter { it.iconUrl.isNotBlank() }.maxByOrNull { it.added }
     }
     val recentSeries = remember(state.seriesList) {
         state.seriesList.sortedByDescending { it.lastModified }.take(20)
@@ -772,6 +773,64 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             }
         }
 
+        if (state.trendingMovies.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        "Tendencias TMDB · Películas",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(state.trendingMovies, key = { "tr_mov_${it.uniqueKey}" }) { movie ->
+                            Box(Modifier.width(126.dp)) {
+                                PosterCard(
+                                    title = movie.name,
+                                    imageUrl = movie.iconUrl,
+                                    rating = movie.tmdbRating,
+                                    onClick = { vm.openMovie(movie) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.trendingSeries.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        "Tendencias TMDB · Series",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(state.trendingSeries, key = { "tr_ser_${it.uniqueKey}" }) { series ->
+                            Box(Modifier.width(126.dp)) {
+                                PosterCard(
+                                    title = series.name,
+                                    imageUrl = series.coverUrl,
+                                    rating = series.tmdbRating,
+                                    onClick = { vm.openSeries(series) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         items(state.homeSections, key = { "vod_${it.category.uniqueKey}" }) { section ->
             Column {
                 Text(
@@ -790,7 +849,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                             PosterCard(
                                 title = movie.name,
                                 imageUrl = movie.iconUrl,
-                                rating = movie.rating,
+                                rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
                                 onClick = { vm.openMovie(movie) }
                             )
                         }
@@ -818,7 +877,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 PosterCard(
                                     title = series.name,
                                     imageUrl = series.coverUrl,
-                                    rating = series.rating,
+                                    rating = series.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else series.rating },
                                     onClick = { vm.openSeries(series) }
                                 )
                             }
