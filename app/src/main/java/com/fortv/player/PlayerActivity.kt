@@ -109,7 +109,7 @@ class PlayerActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     private fun createContentView(): View {
         val root = FrameLayout(this).apply {
-            setBackgroundColor(0xFF000000.toInt())
+            setBackgroundColor(0xFF09070D.toInt())
         }
 
         playerView = PlayerView(this).apply {
@@ -121,6 +121,12 @@ class PlayerActivity : ComponentActivity() {
             controllerShowTimeoutMs = 3500
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
             isFocusable = true
+            findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
+                setPlayedColor(0xFFB94AFF.toInt())
+                setScrubberColor(0xFFE6BD70.toInt())
+                setBufferedColor(0x668125C9.toInt())
+                setUnplayedColor(0x33F5F1FA.toInt())
+            }
         }
         root.addView(playerView)
 
@@ -150,7 +156,7 @@ class PlayerActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(48, 36, 48, 36)
-            setBackgroundColor(0xDD141418.toInt())
+            setBackgroundColor(0xEE160D20.toInt())
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,

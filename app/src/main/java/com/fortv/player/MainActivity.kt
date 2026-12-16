@@ -8,7 +8,17 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.annotation.OptIn
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,24 +80,39 @@ import com.fortv.player.ui.MainUiState
 import com.fortv.player.ui.SortOrder
 import com.fortv.player.ui.MainViewModel
 
-private val NetflixBg = Color(0xFF090611)
-private val NetflixCard = Color(0xFF141022)
-private val NetflixRed = Color(0xFF9333EA)
-private val RoseGold = Color(0xFFD8B4FE)
+private val NegroProfundo = Color(0xFF09070D)
+private val NegroViolaceo = Color(0xFF160D20)
+private val VioletaOscuro = Color(0xFF35105B)
+private val VioletaPrincipal = Color(0xFF8125C9)
+private val VioletaNeon = Color(0xFFB94AFF)
+private val MagentaNavidad = Color(0xFFE04BBD)
+private val RojoNavideno = Color(0xFFA91F38)
+private val DoradoCalido = Color(0xFFE6BD70)
+private val BlancoNieve = Color(0xFFF5F1FA)
+
+private val NetflixBg = NegroProfundo
+private val NetflixCard = NegroViolaceo
+private val NetflixRed = VioletaPrincipal
+private val RoseGold = DoradoCalido
 
 @Composable
 private fun Modifier.tvFocusBox(
-    shape: RoundedCornerShape = RoundedCornerShape(8.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(12.dp),
     focusedBg: Color? = null,
-    scaleOnFocus: Float = 1.04f
+    scaleOnFocus: Float = 1.05f
 ): Modifier {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) scaleOnFocus else 1f,
+        animationSpec = tween(durationMillis = 160),
+        label = "tvFocusScale"
+    )
     val base = if (focused && focusedBg != null) this.background(focusedBg, shape) else this
     return base
-        .scale(if (focused) scaleOnFocus else 1f)
+        .scale(scale)
         .border(
             width = if (focused) 2.5.dp else 0.dp,
-            color = if (focused) Color.White else Color.Transparent,
+            color = if (focused) VioletaNeon else Color.Transparent,
             shape = shape
         )
         .onFocusChanged { focused = it.isFocused }
@@ -110,8 +135,8 @@ private fun TvActionButton(
             .background(if (focused) containerColor.copy(alpha = 0.9f) else containerColor)
             .border(
                 width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) Color.White else Color(0x33FFFFFF),
-                shape = RoundedCornerShape(8.dp)
+                color = if (focused) VioletaNeon else Color(0x55B94AFF),
+                shape = RoundedCornerShape(10.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -170,11 +195,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = NetflixRed,
-                    background = NetflixBg,
-                    surface = NetflixCard,
-                    onBackground = Color.White,
-                    onSurface = Color.White
+                    primary = VioletaPrincipal,
+                    secondary = DoradoCalido,
+                    tertiary = MagentaNavidad,
+                    background = NegroProfundo,
+                    surface = NegroViolaceo,
+                    onBackground = BlancoNieve,
+                    onSurface = BlancoNieve
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = NetflixBg) {
@@ -450,82 +477,237 @@ private fun tabIcon(tab: HomeTab): ImageVector = when (tab) {
 }
 
 @Composable
+fun SnowfallOverlay(modifier: Modifier = Modifier) {
+    var tick by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(33L)
+            tick += 1L
+        }
+    }
+    val flakes = remember {
+        List(26) { i ->
+            Triple(
+                ((i * 37) % 100) / 100f,
+                ((i * 53) % 100) / 100f,
+                2.2f + (i % 4) * 1.1f
+            )
+        }
+    }
+    val sparkles = remember {
+        List(8) { i ->
+            Triple(
+                ((i * 71 + 13) % 100) / 100f,
+                ((i * 43 + 7) % 100) / 100f,
+                if (i % 2 == 0) VioletaNeon else DoradoCalido
+            )
+        }
+    }
+    Canvas(modifier = modifier) {
+        val t = tick * 0.033f
+        flakes.forEachIndexed { idx, (xBase, yBase, radius) ->
+            val speed = 0.022f + (idx % 5) * 0.008f
+            val yFrac = (yBase + t * speed) % 1f
+            val sway = sin((t * 1.4f + idx).toDouble()).toFloat() * 14f
+            val x = (xBase * size.width + sway).coerceIn(0f, size.width)
+            val y = yFrac * size.height
+            drawCircle(
+                color = BlancoNieve.copy(alpha = 0.14f + (idx % 4) * 0.06f),
+                radius = radius,
+                center = Offset(x, y)
+            )
+        }
+        sparkles.forEachIndexed { idx, (xFrac, yFrac, col) ->
+            val pulse = 0.5f + 0.5f * sin((t * 1.8f + idx * 0.9f).toDouble()).toFloat()
+            drawCircle(
+                color = col.copy(alpha = 0.06f + pulse * 0.10f),
+                radius = 12f + (idx % 3) * 6f,
+                center = Offset(xFrac * size.width, yFrac * size.height)
+            )
+        }
+    }
+}
+
+@Composable
+fun ChristmasLightsGarland(modifier: Modifier = Modifier) {
+    var phase by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(180L)
+            phase = (phase + 0.35f) % (2f * PI.toFloat())
+        }
+    }
+    val bulbColors = remember { listOf(VioletaNeon, DoradoCalido, MagentaNavidad, RojoNavideno) }
+    Canvas(modifier = modifier.fillMaxWidth().height(26.dp)) {
+        val path = Path().apply {
+            moveTo(0f, 4f)
+            quadraticBezierTo(size.width * 0.25f, 18f, size.width * 0.5f, 8f)
+            quadraticBezierTo(size.width * 0.75f, 18f, size.width, 4f)
+        }
+        drawPath(
+            path = path,
+            color = Color(0xFF1F4D36),
+            style = Stroke(width = 3f, cap = StrokeCap.Round)
+        )
+        val count = 9
+        for (i in 0 until count) {
+            val frac = (i + 0.5f) / count
+            val x = frac * size.width
+            val y = 6f + sin((frac * PI * 2).toDouble()).toFloat().let { if (it < 0) -it * 8f else it * 8f } + 4f
+            val col = bulbColors[i % bulbColors.size]
+            val glow = 0.55f + 0.45f * sin((phase + i * 0.8f).toDouble()).toFloat()
+            drawCircle(color = col.copy(alpha = glow * 0.32f), radius = 10f, center = Offset(x, y))
+            drawCircle(color = col.copy(alpha = 0.65f + glow * 0.35f), radius = 3.8f, center = Offset(x, y))
+        }
+    }
+}
+
+@Composable
+fun TopRightStatusPill(modifier: Modifier = Modifier) {
+    var timeText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            timeText = fmt.format(Date())
+            delay(30_000L)
+        }
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(NegroViolaceo.copy(alpha = 0.82f))
+            .border(1.dp, VioletaNeon.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Default.Wifi, contentDescription = null, tint = BlancoNieve, modifier = Modifier.size(15.dp))
+        Text(timeText, color = BlancoNieve, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.Default.AcUnit, contentDescription = null, tint = DoradoCalido, modifier = Modifier.size(14.dp))
+    }
+}
+
+@Composable
 fun TvSidebarMenu(
     activeTab: HomeTab,
     onSelectTab: (HomeTab) -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(185.dp)
+            .width(198.dp)
             .fillMaxHeight()
-            .background(Color(0xFF101014))
-            .padding(vertical = 20.dp, horizontal = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(Brush.verticalGradient(listOf(NegroProfundo, NegroViolaceo, NegroProfundo)))
+            .border(1.dp, VioletaOscuro.copy(alpha = 0.55f))
+            .padding(bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        ChristmasLightsGarland()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Image(
                 painter = painterResource(id = R.drawable.sabri_avatar),
-                contentDescription = "Sabri",
-                modifier = Modifier.size(38.dp).clip(CircleShape).border(1.5.dp, RoseGold, CircleShape),
+                contentDescription = "Sabri Player",
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(2.dp, Brush.linearGradient(listOf(VioletaNeon, DoradoCalido)), RoundedCornerShape(16.dp)),
                 contentScale = ContentScale.Crop
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                "SABRI PLAYER",
-                color = NetflixRed,
+                "Sabri Player",
+                color = BlancoNieve,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.sp
+                letterSpacing = 0.5.sp
+            )
+            Text(
+                "Edición Navidad",
+                color = DoradoCalido,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
 
-        HomeTab.entries.forEach { tab ->
-            var focused by remember { mutableStateOf(false) }
-            val selected = activeTab == tab
-            val bg = when {
-                focused -> NetflixRed
-                selected -> Color(0xFF23232D)
-                else -> Color.Transparent
+        Column(
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HomeTab.entries.forEach { tab ->
+                var focused by remember { mutableStateOf(false) }
+                val selected = activeTab == tab
+                val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(150), label = "navScale")
+                val bgBrush = when {
+                    focused -> Brush.horizontalGradient(listOf(VioletaPrincipal, VioletaNeon.copy(alpha = 0.85f)))
+                    selected -> Brush.horizontalGradient(listOf(VioletaPrincipal.copy(alpha = 0.35f), VioletaOscuro.copy(alpha = 0.45f)))
+                    else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                }
+                Box(modifier = Modifier.fillMaxWidth().scale(scale)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(bgBrush)
+                            .border(
+                                width = when { focused -> 2.dp; selected -> 1.2.dp; else -> 0.dp },
+                                color = when {
+                                    focused -> VioletaNeon
+                                    selected -> VioletaNeon.copy(alpha = 0.7f)
+                                    else -> Color.Transparent
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = tabIcon(tab),
+                            contentDescription = tab.label,
+                            tint = if (focused || selected) BlancoNieve else Color(0xFFA79BB8),
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            tab.label,
+                            color = if (focused || selected) BlancoNieve else Color(0xFFD0C5E0),
+                            fontSize = 14.sp,
+                            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                    if (selected || focused) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 10.dp)
+                                .width(28.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                                .background(BlancoNieve.copy(alpha = 0.85f))
+                        )
+                    }
+                }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .scale(if (focused) 1.04f else 1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(bg)
-                    .border(
-                        width = when { focused -> 2.5.dp; selected -> 1.dp; else -> 0.dp },
-                        color = when {
-                            focused -> Color.White
-                            selected -> NetflixRed
-                            else -> Color.Transparent
-                        },
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                    .onFocusChanged { focused = it.isFocused }
-                    .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = tabIcon(tab),
-                    contentDescription = tab.label,
-                    tint = if (focused || selected) Color.White else Color.Gray,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = tab.label,
-                    color = if (focused || selected) Color.White else Color(0xFFB4B4BE),
-                    fontSize = 15.sp,
-                    fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
-            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Default.AcUnit, contentDescription = null, tint = DoradoCalido, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("¡Feliz Navidad!", color = DoradoCalido.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -582,10 +764,16 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     if (isWideScreen) {
-        Row(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
+        Row(modifier = Modifier.fillMaxSize().background(NegroProfundo)) {
             TvSidebarMenu(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) })
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                SnowfallOverlay(modifier = Modifier.fillMaxSize())
                 HomeContentArea(state = state, vm = vm)
+                TopRightStatusPill(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 14.dp, end = 18.dp)
+                )
             }
         }
     } else {
@@ -1121,7 +1309,16 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(Color(0x22000000), Color(0x9909090D), NetflixBg)
+                                    colors = listOf(Color(0x2209070D), Color(0x99160D20), NegroProfundo)
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(NegroProfundo.copy(alpha = 0.85f), Color.Transparent)
                                 )
                             )
                     )
@@ -1165,10 +1362,10 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TvActionButton(
-                                text = "Ver ahora",
+                                text = "Reproducir ahora",
                                 icon = Icons.Default.PlayArrow,
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
+                                containerColor = VioletaPrincipal,
+                                contentColor = BlancoNieve,
                                 onClick = {
                                     val fallbacks = featuredMovie.altSources.drop(1).map {
                                         XtreamApi.movieUrl(it.creds, it.streamId, it.extension)
@@ -1494,9 +1691,9 @@ fun PosterCard(
     val context = LocalContext.current
     Column(
         modifier = Modifier
-            .tvFocusBox(RoundedCornerShape(8.dp), focusedBg = Color(0xFF282834))
-            .clip(RoundedCornerShape(8.dp))
-            .background(NetflixCard)
+            .tvFocusBox(RoundedCornerShape(12.dp), focusedBg = VioletaOscuro.copy(alpha = 0.65f), scaleOnFocus = 1.06f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(NegroViolaceo)
             .clickable(onClick = onClick)
     ) {
         Box {
