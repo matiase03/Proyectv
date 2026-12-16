@@ -191,7 +191,7 @@ fun SabriIntroOverlay(onFinished: () -> Unit) {
     val context = LocalContext.current
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
-            val uri = Uri.parse("android.resource://${context.packageName}/${R.raw.sabri_intro}")
+            val uri = Uri.parse("android.resource://${context.packageName}/${R.raw.sabri_intro_video}")
             setMediaItem(MediaItem.fromUri(uri))
             repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
