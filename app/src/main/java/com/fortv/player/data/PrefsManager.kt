@@ -50,6 +50,64 @@ class PrefsManager(context: Context) {
     fun getDefaultServer(): String =
         prefs.getString("server_url", BuildConfig.DEFAULT_SERVER) ?: BuildConfig.DEFAULT_SERVER
 
+    fun getFavorites(): Set<String> =
+        prefs.getStringSet("favorite_keys", emptySet())?.toSet() ?: emptySet()
+
+    fun toggleFavorite(key: String): Set<String> {
+        val current = getFavorites().toMutableSet()
+        if (!current.add(key)) current.remove(key)
+        prefs.edit().putStringSet("favorite_keys", current).apply()
+        return current
+    }
+
+    fun saveWatchProgress(item: WatchHistoryItem) {
+        if (item.key.isBlank() || item.url.isBlank()) return
+        val list = getWatchHistory().filter { it.key != item.key }.toMutableList()
+        val finished = item.durationMs > 0 && item.positionMs.toFloat() / item.durationMs > 0.94f
+        if (!finished && item.positionMs >= 3000L) {
+            list.add(0, item)
+        }
+        val arr = JSONArray()
+        list.take(15).forEach { w ->
+            val o = JSONObject()
+            o.put("key", w.key)
+            o.put("title", w.title)
+            o.put("url", w.url)
+            o.put("imageUrl", w.imageUrl)
+            o.put("positionMs", w.positionMs)
+            o.put("durationMs", w.durationMs)
+            o.put("updatedAt", w.updatedAt)
+            arr.put(o)
+        }
+        prefs.edit().putString("watch_history_json", arr.toString()).apply()
+    }
+
+    fun getWatchHistory(): List<WatchHistoryItem> {
+        val raw = prefs.getString("watch_history_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val url = o.optString("url", "")
+                    if (url.isNotBlank()) {
+                        add(
+                            WatchHistoryItem(
+                                key = o.optString("key", ""),
+                                title = o.optString("title", ""),
+                                url = url,
+                                imageUrl = o.optString("imageUrl", ""),
+                                positionMs = o.optLong("positionMs", 0L),
+                                durationMs = o.optLong("durationMs", 0L),
+                                updatedAt = o.optLong("updatedAt", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }

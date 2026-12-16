@@ -167,8 +167,93 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun SabriIntroOverlay(onFinished: () -> Unit) {
+    val context = LocalContext.current
+    val scale = remember { Animatable(0.70f) }
+    val alpha = remember { Animatable(0f) }
+
+    DisposableEffect(Unit) {
+        val mp = runCatching { MediaPlayer.create(context, R.raw.sabri_intro) }.getOrNull()
+        runCatching { mp?.start() }
+        onDispose {
+            runCatching {
+                mp?.stop()
+                mp?.release()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        alpha.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+        scale.animateTo(1.06f, animationSpec = tween(750, easing = FastOutSlowInEasing))
+        scale.animateTo(1.0f, animationSpec = tween(350))
+        delay(550)
+        onFinished()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFF2D0A18), Color(0xFF09090D))
+                )
+            )
+            .clickable(onClick = onFinished),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.scale(scale.value)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(116.dp)
+                    .clip(CircleShape)
+                    .border(2.5.dp, Brush.linearGradient(listOf(NetflixRed, RoseGold)), CircleShape)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.sabri_avatar),
+                    contentDescription = "Sabri Player",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "SABRI PLAYER",
+                color = Color.White.copy(alpha = alpha.value),
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 5.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "TU CINE EN CASA",
+                color = RoseGold.copy(alpha = alpha.value * 0.9f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 3.sp
+            )
+        }
+    }
+}
+
+@Composable
 fun ForTVApp(vm: MainViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
+    var showIntro by remember { mutableStateOf(true) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshWatchHistory()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     BackHandler(
         enabled = state.isLoggedIn && (
@@ -198,6 +283,8 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 movie = state.selectedMovie!!,
                 details = state.movieDetails,
                 isLoading = state.isLoadingMovieDetails,
+                isFavorite = state.selectedMovie!!.uniqueKey in state.favoriteKeys,
+                onToggleFavorite = { vm.toggleFavorite(state.selectedMovie!!.uniqueKey) },
                 onBack = { vm.closeMovie() }
             )
         }
@@ -326,6 +413,12 @@ fun LoginScreen(
                 )
             }
         }
+        AnimatedVisibility(
+            visible = showIntro,
+            exit = fadeOut(animationSpec = tween(420))
+        ) {
+            SabriIntroOverlay(onFinished = { showIntro = false })
+        }
     }
 }
 
@@ -333,6 +426,7 @@ private fun tabIcon(tab: HomeTab): ImageVector = when (tab) {
     HomeTab.HOME -> Icons.Default.Home
     HomeTab.MOVIES -> Icons.Default.Movie
     HomeTab.SERIES -> Icons.Default.Tv
+    HomeTab.FAVORITES -> Icons.Default.Favorite
     HomeTab.LIVE -> Icons.Default.LiveTv
     HomeTab.ACCOUNT -> Icons.Default.Person
 }
@@ -599,6 +693,12 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
 
                 HomeTab.MOVIES -> {
                     Column(Modifier.padding(horizontal = 14.dp)) {
+                        if (state.popularActors.isNotEmpty() && state.searchQuery.isBlank()) {
+                            PopularActorsRow(
+                                actors = state.popularActors,
+                                onActorClick = { vm.setSearchQuery(it.name) }
+                            )
+                        }
                         SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
                         CategoryBar(
                             categories = state.vodCategories,
@@ -649,6 +749,10 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                     }
                 }
 
+                HomeTab.FAVORITES -> {
+                    FavoritesScreen(state = state, vm = vm)
+                }
+
                 HomeTab.ACCOUNT -> {
                     AccountScreen(
                         state = state,
@@ -657,6 +761,240 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                         onClearAddError = { vm.clearAddServerError() },
                         onRemoveServer = { vm.removeServer(it) },
                         onLogout = { vm.logout() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(NetflixRed)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        if (actionLabel != null && onAction != null) {
+            Text(
+                actionLabel,
+                color = RoseGold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun PopularActorsRow(actors: List<TmdbApi.TmdbActor>, onActorClick: (TmdbApi.TmdbActor) -> Unit) {
+    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+        Text("Actores populares", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(actors, key = { it.id }) { actor ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(68.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onActorClick(actor) }
+                        .padding(vertical = 4.dp)
+                ) {
+                    AsyncImage(
+                        model = actor.profileUrl,
+                        contentDescription = actor.name,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color(0xFF3F3F46), CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        actor.name,
+                        color = Color(0xFFD4D4D8),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Top10PosterCard(rank: Int, title: String, imageUrl: String, rating: String, onClick: () -> Unit) {
+    val context = LocalContext.current
+    Box(
+        modifier = Modifier
+            .width(136.dp)
+            .tvFocusBox(RoundedCornerShape(10.dp), focusedBg = Color(0xFF282834))
+            .clip(RoundedCornerShape(10.dp))
+            .background(NetflixCard)
+            .clickable(onClick = onClick)
+    ) {
+        Box {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(imageUrl)
+                    .size(260, 390)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .background(Color(0xFF23232A)),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD09090D))))
+            )
+            if (rating.isNotBlank() && rating != "0") {
+                Text(
+                    text = "★ $rating",
+                    color = Color(0xFFFACC15),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xAA000000))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+            Text(
+                text = "$rank",
+                color = Color.White,
+                fontSize = 52.sp,
+                fontWeight = FontWeight.Black,
+                style = LocalTextStyle.current.copy(
+                    shadow = Shadow(color = Color.Black, offset = Offset(3f, 3f), blurRadius = 10f)
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 6.dp, bottom = 0.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun ContinueWatchingCard(item: WatchHistoryItem, onClick: () -> Unit) {
+    val progress = if (item.durationMs > 0) (item.positionMs.toFloat() / item.durationMs).coerceIn(0.02f, 1f) else 0.1f
+    fun fmt(ms: Long): String {
+        val totalSec = (ms / 1000).coerceAtLeast(0)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    }
+    Column(
+        modifier = Modifier
+            .width(208.dp)
+            .tvFocusBox(RoundedCornerShape(10.dp), focusedBg = Color(0xFF282834))
+            .clip(RoundedCornerShape(10.dp))
+            .background(NetflixCard)
+            .clickable(onClick = onClick)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(116.dp)) {
+            AsyncImage(
+                model = item.imageUrl,
+                contentDescription = item.title,
+                modifier = Modifier.fillMaxSize().background(Color(0xFF1F1F28)),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0x22000000), Color(0xCC09090D))))
+            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .align(Alignment.Center)
+                    .clip(CircleShape)
+                    .background(Color(0xAA000000))
+                    .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${fmt(item.positionMs)} / ${fmt(item.durationMs)}", color = Color.LightGray, fontSize = 10.sp)
+            }
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(Color(0xFF2E2E38))) {
+            Box(modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().background(NetflixRed))
+        }
+    }
+}
+
+@Composable
+fun FavoritesScreen(state: MainUiState, vm: MainViewModel) {
+    val favMovies = remember(state.vodMovies, state.favoriteKeys) {
+        state.vodMovies.filter { it.uniqueKey in state.favoriteKeys }
+    }
+    val favSeries = remember(state.seriesList, state.favoriteKeys) {
+        state.seriesList.filter { it.uniqueKey in state.favoriteKeys }
+    }
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+        SectionHeader("Mis Favoritos (${favMovies.size + favSeries.size})")
+        if (favMovies.isEmpty() && favSeries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Tocá ♡ Favorito en cualquier peli o serie para guardarla acá.", color = Color.Gray, fontSize = 14.sp)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)
+            ) {
+                items(favMovies, key = { "fav_m_${it.uniqueKey}" }) { movie ->
+                    PosterCard(
+                        title = movie.name,
+                        imageUrl = movie.iconUrl,
+                        rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
+                        onClick = { vm.openMovie(movie) }
+                    )
+                }
+                items(favSeries, key = { "fav_s_${it.uniqueKey}" }) { series ->
+                    PosterCard(
+                        title = series.name,
+                        imageUrl = series.coverUrl,
+                        rating = series.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else series.rating },
+                        onClick = { vm.openSeries(series) }
                     )
                 }
             }
@@ -674,11 +1012,17 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     val recentSeries = remember(state.seriesList) {
         state.seriesList.sortedByDescending { it.lastModified }.take(20)
     }
+    val genreCards = remember(state.homeSections) {
+        state.homeSections.filter {
+            val n = it.category.name.lowercase()
+            n.contains("acci") || n.contains("come") || n.contains("terr") || n.contains("dram") || n.contains("anim") || n.contains("infan") || n.contains("cienc") || n.contains("susp")
+        }.take(8)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(bottom = 20.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         if (featuredMovie != null) {
             item {
@@ -687,15 +1031,23 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                 }
                 val heroUrl = state.heroTmdb?.backdropUrl?.takeIf { it.isNotBlank() } ?: featuredMovie.iconUrl
                 val heroLogo = state.heroTmdb?.logoUrl?.takeIf { it.isNotBlank() }
+                val heroOverview = state.heroTmdb?.overview?.takeIf { it.isNotBlank() }.orEmpty()
+                val heroMeta = listOfNotNull(
+                    (state.heroTmdb?.rating?.takeIf { it.isNotBlank() } ?: featuredMovie.tmdbRating.takeIf { it.isNotBlank() })?.let { "★ $it" },
+                    state.heroTmdb?.year?.takeIf { it.isNotBlank() },
+                    state.heroTmdb?.runtime?.takeIf { it.isNotBlank() }
+                ).joinToString("  •  ")
+                val isFav = featuredMovie.uniqueKey in state.favoriteKeys
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(290.dp)
+                        .height(340.dp)
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(heroUrl)
-                            .size(720, 405)
+                            .size(720, 420)
                             .crossfade(false)
                             .build(),
                         contentDescription = featuredMovie.name,
@@ -707,7 +1059,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(Color(0x33000000), Color(0x880A0A0C), NetflixBg)
+                                    colors = listOf(Color(0x22000000), Color(0x9909090D), NetflixBg)
                                 )
                             )
                     )
@@ -716,19 +1068,11 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                             .align(Alignment.BottomStart)
                             .padding(16.dp)
                     ) {
-                        Text(
-                            "DESTACADO",
-                            color = NetflixRed,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 2.sp
-                        )
-                        Spacer(Modifier.height(4.dp))
                         if (heroLogo != null) {
                             AsyncImage(
                                 model = heroLogo,
                                 contentDescription = featuredMovie.name,
-                                modifier = Modifier.heightIn(max = 72.dp).widthIn(max = 260.dp),
+                                modifier = Modifier.heightIn(max = 68.dp).widthIn(max = 250.dp),
                                 contentScale = ContentScale.Fit
                             )
                         } else {
@@ -741,10 +1085,25 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (heroMeta.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(heroMeta, color = Color(0xFFFACC15), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (heroOverview.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                heroOverview,
+                                color = Color(0xFFE4E4E7),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TvActionButton(
-                                text = "Reproducir",
+                                text = "Ver ahora",
                                 icon = Icons.Default.PlayArrow,
                                 containerColor = Color.White,
                                 contentColor = Color.Black,
@@ -756,14 +1115,23 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                         context,
                                         featuredMovie.name,
                                         XtreamApi.movieUrl(featuredMovie.creds, featuredMovie.streamId, featuredMovie.extension),
-                                        extraFallbacks = fallbacks
+                                        extraFallbacks = fallbacks,
+                                        historyKey = featuredMovie.uniqueKey,
+                                        imageUrl = heroUrl
                                     )
                                 }
                             )
                             TvActionButton(
-                                text = "Más info",
+                                text = if (isFav) "En favoritos" else "Favorito",
+                                icon = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                containerColor = Color(0xFF22222B),
+                                contentColor = if (isFav) NetflixRed else Color.White,
+                                onClick = { vm.toggleFavorite(featuredMovie.uniqueKey) }
+                            )
+                            TvActionButton(
+                                text = "Info",
                                 icon = Icons.Default.Info,
-                                containerColor = Color(0xFF272730),
+                                containerColor = Color(0xFF22222B),
                                 contentColor = Color.White,
                                 onClick = { vm.openMovie(featuredMovie) }
                             )
@@ -773,27 +1141,109 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
             }
         }
 
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item { TvChip("Inicio", selected = true, onClick = {}) }
+                item { TvChip("Películas", selected = false, onClick = { vm.selectTab(HomeTab.MOVIES) }) }
+                item { TvChip("Series", selected = false, onClick = { vm.selectTab(HomeTab.SERIES) }) }
+                item { TvChip("Favoritos", selected = false, onClick = { vm.selectTab(HomeTab.FAVORITES) }) }
+                item { TvChip("TV en Vivo", selected = false, onClick = { vm.selectTab(HomeTab.LIVE) }) }
+            }
+        }
+
         if (state.trendingMovies.isNotEmpty()) {
             item {
                 Column {
-                    Text(
-                        "Tendencias TMDB · Películas",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
+                    SectionHeader("Los 10 del momento", "Ver todo") {
+                        vm.selectTab(HomeTab.MOVIES)
+                        vm.setSortOrder(SortOrder.POPULAR)
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val top10 = state.trendingMovies.take(10)
+                        items(top10.size, key = { idx -> "top10_${top10[idx].uniqueKey}" }) { idx ->
+                            val movie = top10[idx]
+                            Top10PosterCard(
+                                rank = idx + 1,
+                                title = movie.name,
+                                imageUrl = movie.iconUrl,
+                                rating = movie.tmdbRating,
+                                onClick = { vm.openMovie(movie) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.watchHistory.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader("Seguir viendo")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(state.watchHistory, key = { "hist_${it.key}" }) { item ->
+                            ContinueWatchingCard(item = item) {
+                                PlayerActivity.launch(
+                                    context = context,
+                                    title = item.title,
+                                    url = item.url,
+                                    historyKey = item.key,
+                                    imageUrl = item.imageUrl,
+                                    startPositionMs = item.positionMs
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (genreCards.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader("Explora por género", "Ver todo") { vm.selectTab(HomeTab.MOVIES) }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(state.trendingMovies, key = { "tr_mov_${it.uniqueKey}" }) { movie ->
-                            Box(Modifier.width(126.dp)) {
-                                PosterCard(
-                                    title = movie.name,
-                                    imageUrl = movie.iconUrl,
-                                    rating = movie.tmdbRating,
-                                    onClick = { vm.openMovie(movie) }
+                        items(genreCards, key = { "genre_${it.category.uniqueKey}" }) { sec ->
+                            val bgImg = sec.items.firstOrNull { it.iconUrl.isNotBlank() }?.iconUrl.orEmpty()
+                            Box(
+                                modifier = Modifier
+                                    .width(164.dp)
+                                    .height(84.dp)
+                                    .tvFocusBox(RoundedCornerShape(10.dp), focusedBg = Color(0xFF282834))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(NetflixCard)
+                                    .clickable { vm.selectTab(HomeTab.MOVIES, sec.category.uniqueKey) }
+                            ) {
+                                if (bgImg.isNotBlank()) {
+                                    AsyncImage(
+                                        model = bgImg,
+                                        contentDescription = sec.category.name,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Brush.horizontalGradient(listOf(Color(0xDD09090D), Color(0x5509090D))))
+                                )
+                                Text(
+                                    sec.category.name,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
                                 )
                             }
                         }
@@ -805,13 +1255,10 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
         if (state.trendingSeries.isNotEmpty()) {
             item {
                 Column {
-                    Text(
-                        "Tendencias TMDB · Series",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
+                    SectionHeader("Tendencias · Series", "Ver todo") {
+                        vm.selectTab(HomeTab.SERIES)
+                        vm.setSortOrder(SortOrder.POPULAR)
+                    }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -985,6 +1432,8 @@ fun MovieDetailScreen(
     movie: VodMovie,
     details: VodDetails?,
     isLoading: Boolean,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1073,8 +1522,22 @@ fun MovieDetailScreen(
                         val ordered = listOf(activeSrc) + sources.filterIndexed { i, _ -> i != selectedSrcIdx }
                         val primary = XtreamApi.movieUrl(ordered.first().creds, ordered.first().streamId, ordered.first().extension)
                         val fallbacks = ordered.drop(1).map { XtreamApi.movieUrl(it.creds, it.streamId, it.extension) }
-                        PlayerActivity.launch(context, movie.name, primary, extraFallbacks = fallbacks)
+                        PlayerActivity.launch(
+                        context,
+                        movie.name,
+                        primary,
+                        extraFallbacks = fallbacks,
+                        historyKey = movie.uniqueKey,
+                        imageUrl = heroImage
+                    )
                     }
+                )
+                TvActionButton(
+                    text = if (isFavorite) "♥" else "♡",
+                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    containerColor = Color(0xFF272730),
+                    contentColor = if (isFavorite) NetflixRed else Color.White,
+                    onClick = onToggleFavorite
                 )
                 if (trailerUrl != null) {
                     TvActionButton(

@@ -143,3 +143,13 @@ data class EpisodeItem(
     val imageUrl: String = "",
     val plot: String = ""
 )
+
+data class WatchHistoryItem(
+    val key: String,
+    val title: String,
+    val url: String,
+    val imageUrl: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long
+)

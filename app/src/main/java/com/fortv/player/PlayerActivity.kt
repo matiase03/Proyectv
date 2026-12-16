@@ -2,8 +2,20 @@ package com.fortv.player
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -43,6 +55,10 @@ class PlayerActivity : ComponentActivity() {
 
     private var primaryUrl: String = ""
     private var fallbackUrls: List<String> = emptyList()
+    private var historyKey: String = ""
+    private var historyTitle: String = ""
+    private var historyImage: String = ""
+    private var startPositionMs: Long = 0L
     private var fallbackIndex = 0
     private var useOkHttp = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -56,8 +72,20 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_FALLBACK_URL = "extra_fallback_url"
+        private const val EXTRA_HISTORY_KEY = "extra_history_key"
+        private const val EXTRA_IMAGE_URL = "extra_image_url"
+        private const val EXTRA_START_POS = "extra_start_pos"
 
-        fun launch(context: Context, title: String, url: String, fallbackUrl: String? = null, extraFallbacks: List<String> = emptyList()) {
+        fun launch(
+            context: Context,
+            title: String,
+            url: String,
+            fallbackUrl: String? = null,
+            extraFallbacks: List<String> = emptyList(),
+            historyKey: String = "",
+            imageUrl: String = "",
+            startPositionMs: Long = 0L
+        ) {
             val allFallbacks = ArrayList<String>()
             if (!fallbackUrl.isNullOrBlank()) allFallbacks.add(fallbackUrl)
             extraFallbacks.forEach { if (it.isNotBlank() && it != url && !allFallbacks.contains(it)) allFallbacks.add(it) }
@@ -65,6 +93,9 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_URL, url)
                 putStringArrayListExtra(EXTRA_FALLBACK_URL, allFallbacks)
+                putExtra(EXTRA_HISTORY_KEY, historyKey)
+                putExtra(EXTRA_IMAGE_URL, imageUrl)
+                putExtra(EXTRA_START_POS, startPositionMs)
             }
             context.startActivity(intent)
         }
@@ -78,7 +109,11 @@ class PlayerActivity : ComponentActivity() {
 
         primaryUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         fallbackUrls = intent.getStringArrayListExtra(EXTRA_FALLBACK_URL) ?: emptyList()
-        titleText.text = intent.getStringExtra(EXTRA_TITLE) ?: ""
+        historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY) ?: ""
+        historyTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
+        historyImage = intent.getStringExtra(EXTRA_IMAGE_URL) ?: ""
+        startPositionMs = intent.getLongExtra(EXTRA_START_POS, 0L)
+        titleText.text = historyTitle
 
         initPlayer(primaryUrl)
     }
@@ -280,12 +315,36 @@ class PlayerActivity : ComponentActivity() {
         playerView.player = exo
         playerView.requestFocus()
         exo.setMediaItem(MediaItem.fromUri(url))
+        if (startPositionMs > 5000L) {
+            exo.seekTo(startPositionMs)
+        }
         exo.prepare()
         exo.playWhenReady = true
         player = exo
     }
 
+    private fun saveCurrentProgress() {
+        val p = player ?: return
+        val key = historyKey.ifBlank { primaryUrl }
+        val dur = p.duration
+        val pos = p.currentPosition
+        if (key.isNotBlank() && dur > 10_000L) {
+            com.fortv.player.data.PrefsManager(this).saveWatchProgress(
+                com.fortv.player.data.WatchHistoryItem(
+                    key = key,
+                    title = historyTitle.ifBlank { "Video" },
+                    url = primaryUrl,
+                    imageUrl = historyImage,
+                    positionMs = pos,
+                    durationMs = dur,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
     private fun releasePlayer() {
+        saveCurrentProgress()
         mainHandler.removeCallbacks(slowLoadRunnable)
         player?.release()
         player = null

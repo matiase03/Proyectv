@@ -223,7 +223,15 @@ object TmdbApi {
         val rank: Int,
         val rating: String,
         val ratingValue: Double,
-        val posterUrl: String
+        val posterUrl: String,
+        val overview: String = "",
+        val year: String = ""
+    )
+
+    data class TmdbActor(
+        val id: Int,
+        val name: String,
+        val profileUrl: String
     )
 
     suspend fun fetchTrendingMovieMap(): Map<String, TrendingMatch> = withContext(Dispatchers.IO) {
@@ -266,11 +274,15 @@ object TmdbApi {
                     .takeIf { it.isNotBlank() && it != "null" }
                     ?.let { "$IMG_POSTER$it" }
                     .orEmpty()
+                val overview = obj.optString("overview", "")
+                val date = if (isMovie) obj.optString("release_date", "") else obj.optString("first_air_date", "")
                 val entry = TrendingMatch(
                     rank = rank++,
                     rating = ratingStr,
                     ratingValue = vote,
-                    posterUrl = poster
+                    posterUrl = poster,
+                    overview = overview,
+                    year = date.take(4)
                 )
                 val k1 = CategoryNormalizer.tmdbMatchKey(title)
                 if (k1.isNotBlank() && !map.containsKey(k1)) map[k1] = entry
@@ -279,5 +291,25 @@ object TmdbApi {
             }
         }
         return map
+    }
+
+    suspend fun fetchPopularActors(): List<TmdbActor> = withContext(Dispatchers.IO) {
+        if (!isEnabled) return@withContext emptyList()
+        val json = fetchTmdbJson("/person/popular?language=es-MX&page=1") ?: return@withContext emptyList()
+        val arr = json.optJSONArray("results") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until minOf(12, arr.length())) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optInt("id", 0)
+                val name = obj.optString("name", "")
+                val profile = obj.optString("profile_path", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { "https://image.tmdb.org/t/p/w185$it" }
+                    .orEmpty()
+                if (id > 0 && name.isNotBlank() && profile.isNotBlank()) {
+                    add(TmdbActor(id, name, profile))
+                }
+            }
+        }
     }
 }

@@ -19,6 +19,7 @@ enum class HomeTab(val label: String) {
     HOME("Inicio"),
     MOVIES("Películas"),
     SERIES("Series"),
+    FAVORITES("Favoritos"),
     LIVE("TV Vivo"),
     ACCOUNT("Cuenta")
 }
@@ -69,7 +70,10 @@ data class MainUiState(
     val isLoadingSeriesDetails: Boolean = false,
     val heroTmdb: TmdbEnrichment? = null,
     val trendingMovies: List<VodMovie> = emptyList(),
-    val trendingSeries: List<SeriesItem> = emptyList()
+    val trendingSeries: List<SeriesItem> = emptyList(),
+    val popularActors: List<TmdbApi.TmdbActor> = emptyList(),
+    val favoriteKeys: Set<String> = emptySet(),
+    val watchHistory: List<WatchHistoryItem> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -80,6 +84,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var loadJob: Job? = null
 
     init {
+        _uiState.value = _uiState.value.copy(
+            favoriteKeys = prefs.getFavorites(),
+            watchHistory = prefs.getWatchHistory()
+        )
         val saved = prefs.getServers()
         if (saved.isNotEmpty()) {
             _uiState.value = _uiState.value.copy(isLoggedIn = true)
@@ -224,6 +232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val tmdbMoviesDef = async { runCatching { TmdbApi.fetchTrendingMovieMap() }.getOrDefault(emptyMap()) }
             val tmdbSeriesDef = async { runCatching { TmdbApi.fetchTrendingSeriesMap() }.getOrDefault(emptyMap()) }
+            val actorsDef = async { runCatching { TmdbApi.fetchPopularActors() }.getOrDefault(emptyList()) }
 
             val vodJob = async {
                 val rawCats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
@@ -360,11 +369,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     mergedCats to enrichedSeries
                 }
                 val trendingSer = series.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25)
+                val actors = actorsDef.await()
                 _uiState.value = _uiState.value.copy(
                     seriesCategories = cats,
                     seriesList = series,
                     filteredSeriesList = series,
-                    trendingSeries = trendingSer
+                    trendingSeries = trendingSer,
+                    popularActors = actors
                 )
             }
 
@@ -404,13 +415,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (servers.isNotEmpty()) loadAllServers(servers)
     }
 
-    fun selectTab(tab: HomeTab) {
+    fun selectTab(tab: HomeTab, categoryKey: String = "ALL") {
         _uiState.value = _uiState.value.copy(
             activeTab = tab,
-            selectedCategoryKey = "ALL",
+            selectedCategoryKey = categoryKey,
             searchQuery = ""
         )
         scheduleFilter(immediate = true)
+    }
+
+    fun toggleFavorite(key: String) {
+        val updated = prefs.toggleFavorite(key)
+        _uiState.value = _uiState.value.copy(favoriteKeys = updated)
+    }
+
+    fun refreshWatchHistory() {
+        _uiState.value = _uiState.value.copy(
+            watchHistory = prefs.getWatchHistory(),
+            favoriteKeys = prefs.getFavorites()
+        )
     }
 
     fun setCategory(categoryKey: String) {
