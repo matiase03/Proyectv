@@ -230,6 +230,8 @@ object TmdbApi {
         if (!isEnabled) return@withContext emptyMap()
         val paths = listOf(
             "/trending/movie/week?language=es-MX&page=1",
+            "/trending/movie/week?language=es-MX&page=2",
+            "/movie/now_playing?language=es-MX&page=1",
             "/movie/popular?language=es-MX&page=1",
             "/movie/popular?language=es-MX&page=2",
             "/movie/top_rated?language=es-MX&page=1"
@@ -270,9 +272,9 @@ object TmdbApi {
                     ratingValue = vote,
                     posterUrl = poster
                 )
-                val k1 = CategoryNormalizer.titleGroupKey(title)
+                val k1 = CategoryNormalizer.tmdbMatchKey(title)
                 if (k1.isNotBlank() && !map.containsKey(k1)) map[k1] = entry
-                val k2 = CategoryNormalizer.titleGroupKey(origTitle)
+                val k2 = CategoryNormalizer.tmdbMatchKey(origTitle)
                 if (k2.isNotBlank() && !map.containsKey(k2)) map[k2] = entry
             }
         }

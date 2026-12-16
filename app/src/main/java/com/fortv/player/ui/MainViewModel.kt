@@ -276,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }.take(12)
                     val enrichedMovies = if (tmdbMap.isNotEmpty()) {
                         groupedMovies.map { m ->
-                            val hit = tmdbMap[CategoryNormalizer.titleGroupKey(m.name)]
+                            val hit = tmdbMap[CategoryNormalizer.tmdbMatchKey(m.name)]
                             if (hit != null) {
                                 m.copy(
                                     tmdbRank = hit.rank,
@@ -346,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     val enrichedSeries = if (tmdbSeriesMap.isNotEmpty()) {
                         groupedSeries.map { s ->
-                            val hit = tmdbSeriesMap[CategoryNormalizer.titleGroupKey(s.name)]
+                            val hit = tmdbSeriesMap[CategoryNormalizer.tmdbMatchKey(s.name)]
                             if (hit != null) {
                                 s.copy(
                                     tmdbRank = hit.rank,

@@ -62,7 +62,14 @@ object CategoryNormalizer {
         return s.ifBlank { raw.trim() }
     }
 
-    private val qualityTags = Regex("\b(4k|uhd|fhd|hd|sd|cam|hdcam|ts|hdts|lat|latino|sub|subtitulada|cast|castellano|esp|dual|multi)\b")
+    private val qualityTags = Regex("\\b(4k|uhd|fhd|hd|sd|cam|hdcam|ts|hdts|lat|latino|sub|subtitulada|cast|castellano|esp|dual|multi|1080p|720p)\\b")
+    private val anyYearRegex = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+
+    fun tmdbMatchKey(rawTitle: String): String {
+        val base = titleGroupKey(rawTitle)
+        val noYear = anyYearRegex.replace(base, " ").replace(multiSpace, " ").trim()
+        return noYear.ifBlank { base }
+    }
 
     fun titleGroupKey(rawTitle: String): String {
         val norm = SearchUtils.normalize(rawTitle)
