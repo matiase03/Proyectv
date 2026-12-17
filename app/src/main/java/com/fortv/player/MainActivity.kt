@@ -284,8 +284,18 @@ fun SabriIntroOverlay(onFinished: () -> Unit) {
 @Composable
 fun ForTVApp(vm: MainViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showIntro by remember { mutableStateOf(true) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isUpdating by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var updateError by remember { mutableStateOf<String?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(Unit) {
+        availableUpdate = AppUpdater.checkForUpdate()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -348,6 +358,61 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         exit = fadeOut(animationSpec = tween(420))
     ) {
         SabriIntroOverlay(onFinished = { showIntro = false })
+    }
+
+    if (!showIntro && availableUpdate != null) {
+        val upd = availableUpdate!!
+        AlertDialog(
+            onDismissRequest = { if (!isUpdating) availableUpdate = null },
+            containerColor = NegroViolaceo,
+            titleContentColor = BlancoNieve,
+            textContentColor = Color(0xFFDCD3EB),
+            title = { Text("Nueva actualización ${upd.tagName}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(upd.notes.ifBlank { "Hay una versión más nueva de Sabri Player lista para instalar." }, fontSize = 14.sp)
+                    if (isUpdating) {
+                        LinearProgressIndicator(
+                            progress = { updateProgress },
+                            color = VioletaNeon,
+                            trackColor = VioletaOscuro,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Descargando ${(updateProgress * 100).toInt()}%...", color = DoradoCalido, fontSize = 12.sp)
+                    }
+                    if (!updateError.isNullOrBlank()) {
+                        Text(updateError!!, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TvActionButton(
+                    text = if (isUpdating) "Descargando..." else "Actualizar",
+                    containerColor = VioletaPrincipal,
+                    contentColor = BlancoNieve,
+                    onClick = {
+                        if (!isUpdating) {
+                            isUpdating = true
+                            updateError = null
+                            scope.launch {
+                                val res = AppUpdater.downloadAndInstall(context, upd) { p ->
+                                    updateProgress = p
+                                }
+                                isUpdating = false
+                                res.onFailure { updateError = "No se pudo descargar: ${it.message}" }
+                            }
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                if (!isUpdating) {
+                    TextButton(onClick = { availableUpdate = null }) {
+                        Text("Más tarde", color = Color(0xFFB8A9CE))
+                    }
+                }
+            }
+        )
     }
     }
 }

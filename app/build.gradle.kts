@@ -8,6 +8,16 @@ val envServer = System.getenv("XTREAM_SERVER")?.takeIf { it.isNotBlank() } ?: "h
 val envUser = System.getenv("XTREAM_USER") ?: ""
 val envPass = System.getenv("XTREAM_PASS") ?: ""
 val envTmdbCode = System.getenv("TMDB_CODE")?.trim() ?: ""
+val envGithubRepo = System.getenv("GITHUB_REPO")?.trim() ?: ""
+val envRunNumber = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
+val computedVersionCode = 100 + envRunNumber
+val computedVersionName = "2.0.$envRunNumber"
+
+val keystoreFile = file(System.getenv("KEYSTORE_PATH") ?: "release.jks")
+val keystorePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+val keyAliasEnv = System.getenv("KEY_ALIAS") ?: ""
+val keyPasswordEnv = System.getenv("KEY_PASSWORD") ?: ""
+val hasReleaseKeystore = keystoreFile.exists() && keystorePassword.isNotBlank() && keyAliasEnv.isNotBlank()
 
 android {
     namespace = "com.fortv.player"
@@ -17,18 +27,31 @@ android {
         applicationId = "com.fortv.player"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.6.0"
+        versionCode = computedVersionCode
+        versionName = computedVersionName
 
         buildConfigField("String", "DEFAULT_SERVER", "\"$envServer\"")
         buildConfigField("String", "DEFAULT_USER", "\"$envUser\"")
         buildConfigField("String", "DEFAULT_PASS", "\"$envPass\"")
         buildConfigField("String", "TMDB_API_KEY", "\"$envTmdbCode\"")
+        buildConfigField("String", "GITHUB_REPO", "\"$envGithubRepo\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = keystorePassword
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv.ifBlank { keystorePassword }
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
