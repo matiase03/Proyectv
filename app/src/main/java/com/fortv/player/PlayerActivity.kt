@@ -25,6 +25,8 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import java.util.Locale
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -224,6 +226,88 @@ class PlayerActivity : ComponentActivity() {
         initPlayer(primaryUrl)
     }
 
+    private fun formatLanguageName(rawLang: String?, rawLabel: String?): String {
+        val code = rawLang?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val labelLower = rawLabel?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+        return when {
+            code.startsWith("es-419") || code.startsWith("es-mx") || code.startsWith("es-ar") ||
+                code.startsWith("es-co") || code.startsWith("es-cl") || code.startsWith("es-pe") ||
+                code == "lat" || labelLower.contains("latino") || labelLower.contains("latin") ->
+                "Español (Latino)"
+            code.startsWith("es-es") || labelLower.contains("castellano") ||
+                labelLower.contains("españa") || labelLower.contains("spain") ->
+                "Español (España)"
+            code == "es" || code == "spa" || labelLower.contains("español") || labelLower.contains("spanish") ->
+                "Español"
+            code == "en" || code == "eng" || code.startsWith("en-") ||
+                labelLower.contains("english") || labelLower.contains("inglés") || labelLower.contains("ingles") ->
+                "Inglés"
+            code == "pt-br" || labelLower.contains("brasil") || labelLower.contains("brazil") ->
+                "Portugués (Brasil)"
+            code == "pt" || code == "por" || code.startsWith("pt-") ||
+                labelLower.contains("portugu") ->
+                "Portugués"
+            code == "fr" || code == "fra" || code == "fre" || code.startsWith("fr-") -> "Francés"
+            code == "it" || code == "ita" || code.startsWith("it-") -> "Italiano"
+            code == "de" || code == "deu" || code == "ger" || code.startsWith("de-") -> "Alemán"
+            code == "ja" || code == "jpn" -> "Japonés"
+            code == "ko" || code == "kor" -> "Coreano"
+            code == "zh" || code == "chi" || code == "zho" || code.startsWith("zh-") -> "Chino"
+            code == "ru" || code == "rus" -> "Ruso"
+            code.isNotBlank() && code != "und" -> {
+                val loc = Locale.forLanguageTag(code.replace('_', '-'))
+                val display = loc.getDisplayLanguage(Locale("es", "AR"))
+                if (display.isNotBlank() && !display.equals(code, ignoreCase = true)) {
+                    display.replaceFirstChar { it.titlecase(Locale("es", "AR")) }
+                } else {
+                    code.uppercase(Locale.ROOT)
+                }
+            }
+            else -> "Idioma sin especificar"
+        }
+    }
+
+    private fun formatTrackDisplayName(format: Format, isAudio: Boolean, index: Int): String {
+        val langName = formatLanguageName(format.language, format.label)
+        val labelRaw = format.label?.trim().orEmpty()
+        val labelLower = labelRaw.lowercase(Locale.ROOT)
+        val tags = mutableListOf<String>()
+
+        if (!isAudio) {
+            if ((format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0 ||
+                labelLower.contains("forced") || labelLower.contains("forzado")
+            ) {
+                tags.add("Forzados")
+            }
+            if ((format.roleFlags and C.ROLE_FLAG_CAPTION) != 0 ||
+                labelLower.contains("sdh") || labelLower.contains("cc") ||
+                labelLower.contains("sordos")
+            ) {
+                tags.add("SDH")
+            }
+        } else {
+            when (format.channelCount) {
+                8 -> tags.add("7.1")
+                6 -> tags.add("5.1")
+                2 -> tags.add("Estéreo")
+            }
+            if (labelLower.contains("atmos")) tags.add("Atmos")
+            when (format.sampleMimeType) {
+                "audio/eac3-joc" -> if (!tags.contains("Atmos")) tags.add("EAC3 Atmos")
+                "audio/eac3" -> tags.add("EAC3")
+                "audio/ac3" -> tags.add("AC3")
+                "audio/true-hd" -> tags.add("TrueHD")
+                "audio/vnd.dts", "audio/vnd.dts.hd" -> tags.add("DTS")
+                "audio/mp4a-latm" -> tags.add("AAC")
+            }
+        }
+
+        val suffix = if (tags.isNotEmpty()) " (${tags.joinToString(" ")})" else ""
+        val fallbackNum = if (langName == "Idioma sin especificar") " #$index" else ""
+        return "$langName$fallbackNum$suffix"
+    }
+
     private fun showTrackSelectorDialog() {
         val exo = player ?: return
         val groups = exo.currentTracks.groups
@@ -231,14 +315,14 @@ class PlayerActivity : ComponentActivity() {
         val actions = mutableListOf<() -> Unit>()
 
         // Audio tracks
+        var audioIdx = 1
         for (g in groups) {
             if (g.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until g.length) {
                     val f = g.getTrackFormat(i)
-                    val lang = f.language?.uppercase()?.ifBlank { "UND" } ?: "UND"
-                    val name = f.label ?: lang
+                    val display = formatTrackDisplayName(f, isAudio = true, index = audioIdx++)
                     val selected = if (g.isTrackSelected(i)) " ✓" else ""
-                    labels.add("Audio: $name$selected")
+                    labels.add("Audio: $display$selected")
                     actions.add {
                         exo.trackSelectionParameters = exo.trackSelectionParameters
                             .buildUpon()
@@ -258,14 +342,14 @@ class PlayerActivity : ComponentActivity() {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
         }
+        var subIdx = 1
         for (g in groups) {
             if (g.type == C.TRACK_TYPE_TEXT) {
                 for (i in 0 until g.length) {
                     val f = g.getTrackFormat(i)
-                    val lang = f.language?.uppercase()?.ifBlank { "UND" } ?: "UND"
-                    val name = f.label ?: lang
+                    val display = formatTrackDisplayName(f, isAudio = false, index = subIdx++)
                     val selected = if (!subDisabled && g.isTrackSelected(i)) " ✓" else ""
-                    labels.add("Subtítulo: $name$selected")
+                    labels.add("Subtítulo: $display$selected")
                     actions.add {
                         exo.trackSelectionParameters = exo.trackSelectionParameters
                             .buildUpon()
@@ -690,6 +774,10 @@ class PlayerActivity : ComponentActivity() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .build()
+        exo.trackSelectionParameters = exo.trackSelectionParameters
+            .buildUpon()
+            .setPreferredAudioLanguages("es-419", "es", "spa", "lat")
+            .build()
 
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -742,7 +830,17 @@ class PlayerActivity : ComponentActivity() {
                 mainHandler.removeCallbacks(slowLoadRunnable)
                 introOverlay.visibility = View.GONE
                 loadingBox.visibility = View.GONE
-                errorText.text = "No se pudo reproducir el video.\n(${error.errorCodeName})"
+                val hint = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+                        "\nProbá otra opción en 1080p o 720p (sin 4K ni Dolby Vision)."
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                        "\nFormato no compatible. Probá otro enlace."
+                    else -> ""
+                }
+                errorText.text = "No se pudo reproducir el video.$hint\n(${error.errorCodeName})"
                 errorBox.visibility = View.VISIBLE
                 retryBtn.requestFocus()
             }

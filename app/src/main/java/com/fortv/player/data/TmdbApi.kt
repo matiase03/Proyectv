@@ -331,7 +331,7 @@ object TmdbApi {
             Triple("tmdb_xmas", "Navidad", "/discover/movie?language=es-MX&with_keywords=207317&sort_by=popularity.desc&page=1"),
             Triple("tmdb_anim", "Animación", "/discover/movie?language=es-MX&with_genres=16&sort_by=popularity.desc&page=1")
         )
-        val cats = defs.map { CategoryItem(it.first, it.second, addonsCreds) }
+        val cats = defs.map { CategoryItem(it.first, it.second, addonsCreds.id) }
         val byId = LinkedHashMap<Int, VodMovie>()
         defs.forEachIndexed { cIdx, (catId, _, path) ->
             val json = fetchTmdbJson(path) ?: return@forEachIndexed
@@ -353,7 +353,7 @@ object TmdbApi {
                 if (existing != null) {
                     byId[id] = existing.copy(allCategoryKeys = existing.allCategoryKeys + catKey)
                 } else {
-                    val norm = CategoryNormalizer.normalize(title)
+                    val norm = SearchUtils.normalize(title)
                     byId[id] = VodMovie(
                         streamId = id,
                         name = title,
@@ -385,7 +385,7 @@ object TmdbApi {
             Triple("tmdb_tv_pop", "Series Populares", "/tv/popular?language=es-MX&page=1"),
             Triple("tmdb_tv_top", "Mejor puntuadas", "/tv/top_rated?language=es-MX&page=1")
         )
-        val cats = defs.map { CategoryItem(it.first, it.second, addonsCreds) }
+        val cats = defs.map { CategoryItem(it.first, it.second, addonsCreds.id) }
         val byId = LinkedHashMap<Int, SeriesItem>()
         defs.forEachIndexed { cIdx, (catId, _, path) ->
             val json = fetchTmdbJson(path) ?: return@forEachIndexed
@@ -408,7 +408,7 @@ object TmdbApi {
                 if (existing != null) {
                     byId[id] = existing.copy(allCategoryKeys = existing.allCategoryKeys + catKey)
                 } else {
-                    val norm = CategoryNormalizer.normalize(name)
+                    val norm = SearchUtils.normalize(name)
                     byId[id] = SeriesItem(
                         seriesId = id,
                         name = name,
