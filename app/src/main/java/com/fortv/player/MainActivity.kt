@@ -2085,10 +2085,20 @@ fun SeriesDetailScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(NetflixCard)
                                 .clickable {
+                                    val idx = episodes.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
+                                    val remaining = episodes.drop(idx + 1)
                                     PlayerActivity.launch(
                                         context,
                                         "${series.name} - T${ep.season}E${ep.episodeNum}",
-                                        XtreamApi.seriesUrl(series.creds, ep.id, ep.extension)
+                                        XtreamApi.seriesUrl(series.creds, ep.id, ep.extension),
+                                        nextUrls = remaining.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
+                                        nextTitles = remaining.map { "${series.name} - T${it.season}E${it.episodeNum}" },
+                                        historyKey = "${series.uniqueKey}_ep_${ep.id}",
+                                        imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
+                                        backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
+                                        logoUrl = details?.logoUrl.orEmpty(),
+                                        overview = plot,
+                                        mediaTypeLabel = "Serie"
                                     )
                                 }
                                 .padding(10.dp),
@@ -2154,6 +2164,39 @@ fun AccountScreen(
     var manualDownloading by remember { mutableStateOf(false) }
     var manualProgress by remember { mutableStateOf(0f) }
     var manualError by remember { mutableStateOf<String?>(null) }
+    var serverLatencyMap by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var checkingHealth by remember { mutableStateOf(false) }
+
+    fun runHealthCheck() {
+        if (checkingHealth || state.connectedServers.isEmpty()) return
+        checkingHealth = true
+        updScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val results = mutableMapOf<String, Long>()
+            state.connectedServers.forEach { srv ->
+                val start = System.currentTimeMillis()
+                val ms = runCatching {
+                    val req = okhttp3.Request.Builder()
+                        .url("${srv.creds.cleanServer}/player_api.php?username=${srv.creds.username}&password=${srv.creds.password}")
+                        .head()
+                        .build()
+                    XtreamApi.httpClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful || resp.code in 200..499) System.currentTimeMillis() - start else -1L
+                    }
+                }.getOrDefault(-1L)
+                results[srv.creds.id] = ms
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                serverLatencyMap = results
+                checkingHealth = false
+            }
+        }
+    }
+
+    LaunchedEffect(state.connectedServers.size) {
+        if (state.connectedServers.isNotEmpty() && serverLatencyMap.isEmpty()) {
+            runHealthCheck()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -2202,6 +2245,16 @@ fun AccountScreen(
                             } else if (srv.error != null) {
                                 Text(srv.error, color = Color(0xFFF87171), fontSize = 12.sp)
                             }
+                            val ms = serverLatencyMap[srv.creds.id]
+                            if (ms != null) {
+                                val (lbl, col) = when {
+                                    ms < 0 -> "● Sin respuesta" to Color(0xFFF87171)
+                                    ms < 450 -> "● Rápido · ${ms} ms" to Color(0xFF4ADE80)
+                                    ms < 1200 -> "● Normal · ${ms} ms" to DoradoCalido
+                                    else -> "● Lento · ${ms} ms" to Color(0xFFF87171)
+                                }
+                                Text(lbl, color = col, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -2216,6 +2269,14 @@ fun AccountScreen(
                 }
             }
         }
+
+        TvActionButton(
+            text = if (checkingHealth) "Midiendo servidores..." else "Probar salud de servidores",
+            icon = Icons.Default.Speed,
+            containerColor = VioletaOscuro,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { runHealthCheck() }
+        )
 
         TvActionButton(
             text = "Agregar otro servidor Xtream",

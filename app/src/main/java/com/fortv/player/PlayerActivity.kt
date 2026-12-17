@@ -1,5 +1,6 @@
 package com.fortv.player
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -23,9 +24,11 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -48,12 +51,18 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var loadingBox: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var titleText: TextView
+    private lateinit var trackBtn: Button
+    private lateinit var nextEpBtn: Button
+    private lateinit var nextBanner: LinearLayout
+    private lateinit var nextBannerText: TextView
     private lateinit var errorBox: LinearLayout
     private lateinit var errorText: TextView
     private lateinit var retryBtn: Button
 
     private var primaryUrl: String = ""
     private var fallbackUrls: List<String> = emptyList()
+    private var nextEpisodeUrls: MutableList<String> = mutableListOf()
+    private var nextEpisodeTitles: MutableList<String> = mutableListOf()
     private var historyKey: String = ""
     private var historyTitle: String = ""
     private var historyImage: String = ""
@@ -65,6 +74,7 @@ class PlayerActivity : ComponentActivity() {
     private var hasRenderedFirstFrame = false
     private var fallbackIndex = 0
     private var useOkHttp = true
+    private var nextCountdown = 5
     private val mainHandler = Handler(Looper.getMainLooper())
     private val slowLoadRunnable = Runnable {
         if (player?.playbackState != Player.STATE_READY) {
@@ -73,11 +83,29 @@ class PlayerActivity : ComponentActivity() {
             introStatusText.text = "El servidor tarda en responder..."
         }
     }
+    private val nextCountdownRunnable = object : Runnable {
+        override fun run() {
+            if (nextEpisodeUrls.isEmpty()) {
+                nextBanner.visibility = View.GONE
+                return
+            }
+            if (nextCountdown <= 0) {
+                playNextEpisode()
+            } else {
+                val nextTitle = nextEpisodeTitles.firstOrNull().orEmpty()
+                nextBannerText.text = "Siguiente episodio en ${nextCountdown}s: $nextTitle"
+                nextCountdown -= 1
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     companion object {
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_FALLBACK_URL = "extra_fallback_url"
+        private const val EXTRA_NEXT_URLS = "extra_next_urls"
+        private const val EXTRA_NEXT_TITLES = "extra_next_titles"
         private const val EXTRA_HISTORY_KEY = "extra_history_key"
         private const val EXTRA_IMAGE_URL = "extra_image_url"
         private const val EXTRA_BACKDROP_URL = "extra_backdrop_url"
@@ -113,6 +141,8 @@ class PlayerActivity : ComponentActivity() {
             url: String,
             fallbackUrl: String? = null,
             extraFallbacks: List<String> = emptyList(),
+            nextUrls: List<String> = emptyList(),
+            nextTitles: List<String> = emptyList(),
             historyKey: String = "",
             imageUrl: String = "",
             backdropUrl: String = "",
@@ -128,6 +158,8 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_URL, url)
                 putStringArrayListExtra(EXTRA_FALLBACK_URL, allFallbacks)
+                putStringArrayListExtra(EXTRA_NEXT_URLS, ArrayList(nextUrls))
+                putStringArrayListExtra(EXTRA_NEXT_TITLES, ArrayList(nextTitles))
                 putExtra(EXTRA_HISTORY_KEY, historyKey)
                 putExtra(EXTRA_IMAGE_URL, imageUrl)
                 putExtra(EXTRA_BACKDROP_URL, backdropUrl.ifBlank { imageUrl })
@@ -153,6 +185,8 @@ class PlayerActivity : ComponentActivity() {
 
         primaryUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         fallbackUrls = intent.getStringArrayListExtra(EXTRA_FALLBACK_URL) ?: emptyList()
+        nextEpisodeUrls = (intent.getStringArrayListExtra(EXTRA_NEXT_URLS) ?: arrayListOf()).toMutableList()
+        nextEpisodeTitles = (intent.getStringArrayListExtra(EXTRA_NEXT_TITLES) ?: arrayListOf()).toMutableList()
         historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY) ?: ""
         historyTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
         historyImage = intent.getStringExtra(EXTRA_IMAGE_URL) ?: ""
@@ -164,8 +198,92 @@ class PlayerActivity : ComponentActivity() {
 
         setContentView(createContentView())
         titleText.text = historyTitle
+        nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
 
         initPlayer(primaryUrl)
+    }
+
+    private fun playNextEpisode() {
+        mainHandler.removeCallbacks(nextCountdownRunnable)
+        nextBanner.visibility = View.GONE
+        if (nextEpisodeUrls.isEmpty()) return
+        val nextUrl = nextEpisodeUrls.removeAt(0)
+        val nextTitle = if (nextEpisodeTitles.isNotEmpty()) nextEpisodeTitles.removeAt(0) else historyTitle
+        primaryUrl = nextUrl
+        historyTitle = nextTitle
+        titleText.text = nextTitle
+        startPositionMs = 0L
+        fallbackIndex = 0
+        fallbackUrls = emptyList()
+        hasRenderedFirstFrame = false
+        introStatusText.text = "Cargando siguiente episodio..."
+        introOverlay.alpha = 1f
+        introOverlay.visibility = View.VISIBLE
+        nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        releasePlayer()
+        initPlayer(primaryUrl)
+    }
+
+    private fun showTrackSelectorDialog() {
+        val exo = player ?: return
+        val groups = exo.currentTracks.groups
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+
+        // Audio tracks
+        for (g in groups) {
+            if (g.type == C.TRACK_TYPE_AUDIO) {
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    val lang = f.language?.uppercase()?.ifBlank { "UND" } ?: "UND"
+                    val name = f.label ?: lang
+                    val selected = if (g.isTrackSelected(i)) " ✓" else ""
+                    labels.add("Audio: $name$selected")
+                    actions.add {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters
+                            .buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                    }
+                }
+            }
+        }
+
+        // Subtitle tracks
+        val subDisabled = exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        labels.add("Subtítulos: Desactivados${if (subDisabled) " ✓" else ""}")
+        actions.add {
+            exo.trackSelectionParameters = exo.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+        for (g in groups) {
+            if (g.type == C.TRACK_TYPE_TEXT) {
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    val lang = f.language?.uppercase()?.ifBlank { "UND" } ?: "UND"
+                    val name = f.label ?: lang
+                    val selected = if (!subDisabled && g.isTrackSelected(i)) " ✓" else ""
+                    labels.add("Subtítulo: $name$selected")
+                    actions.add {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                    }
+                }
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Audio y Subtítulos")
+            .setItems(labels.toTypedArray()) { _, which ->
+                actions.getOrNull(which)?.invoke()
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
     }
 
     @OptIn(UnstableApi::class)
@@ -192,7 +310,6 @@ class PlayerActivity : ComponentActivity() {
         }
         root.addView(playerView)
 
-        // Small spinner shown only on mid-playback rebuffers
         loadingBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -246,7 +363,7 @@ class PlayerActivity : ComponentActivity() {
             )
         }
 
-        val leftScrim = View(this).apply {
+        introOverlay.addView(View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -255,10 +372,9 @@ class PlayerActivity : ComponentActivity() {
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xF509070D.toInt(), 0xCC09070D.toInt(), 0x3309070D.toInt())
             )
-        }
-        introOverlay.addView(leftScrim)
+        })
 
-        val bottomScrim = View(this).apply {
+        introOverlay.addView(View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -267,10 +383,8 @@ class PlayerActivity : ComponentActivity() {
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 intArrayOf(0xF509070D.toInt(), 0x6609070D.toInt(), 0x1109070D.toInt())
             )
-        }
-        introOverlay.addView(bottomScrim)
+        })
 
-        // Subtle Sabri Player badge top-right
         val brandBadge = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -302,7 +416,6 @@ class PlayerActivity : ComponentActivity() {
         })
         introOverlay.addView(brandBadge)
 
-        // Bottom-left cinematic metadata stack (logo/title, type, synopsis, spinner)
         val infoStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -380,6 +493,47 @@ class PlayerActivity : ComponentActivity() {
         introOverlay.addView(infoStack)
         root.addView(introOverlay)
 
+        // Auto-next episode countdown banner
+        nextBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                setColor(0xEE160D20.toInt())
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), 0xFFB94AFF.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
+            ).apply {
+                marginEnd = dp(24)
+                bottomMargin = dp(64)
+            }
+            visibility = View.GONE
+        }
+        nextBannerText = TextView(this).apply {
+            setTextColor(0xFFF5F1FA.toInt())
+            textSize = 14f
+            setPadding(0, 0, dp(12), 0)
+        }
+        nextBanner.addView(nextBannerText)
+        nextBanner.addView(Button(this).apply {
+            text = "Ver ya"
+            isFocusable = true
+            setOnClickListener { playNextEpisode() }
+        })
+        nextBanner.addView(Button(this).apply {
+            text = "Cancelar"
+            isFocusable = true
+            setOnClickListener {
+                mainHandler.removeCallbacks(nextCountdownRunnable)
+                nextBanner.visibility = View.GONE
+            }
+        })
+        root.addView(nextBanner)
+
         // Error box
         errorBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -410,7 +564,6 @@ class PlayerActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-
         retryBtn = Button(this).apply {
             text = "Reintentar"
             isFocusable = true
@@ -427,43 +580,66 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         btnRow.addView(retryBtn)
-
-        val exitBtn = Button(this).apply {
+        btnRow.addView(Button(this).apply {
             text = "Volver"
             isFocusable = true
             setOnClickListener { finish() }
-        }
-        btnRow.addView(exitBtn)
-
+        })
         errorBox.addView(btnRow)
         root.addView(errorBox)
 
+        // Top bar with Back, Title, Audio/Subtitles & Next Episode
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(10))
-            setBackgroundColor(0x44000000)
+            setPadding(dp(14), dp(12), dp(14), dp(10))
+            setBackgroundColor(0x5509070D)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP
             )
         }
-
-        val backBtn = ImageButton(this).apply {
+        topBar.addView(ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_revert)
             setBackgroundColor(0x00000000)
             setColorFilter(Color.WHITE)
             setOnClickListener { finish() }
-        }
-        topBar.addView(backBtn)
-
+        })
         titleText = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 15f
-            setPadding(dp(12), 0, 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         topBar.addView(titleText)
+
+        trackBtn = Button(this).apply {
+            text = "Audio/Sub"
+            textSize = 12f
+            isFocusable = true
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0x8835105B.toInt())
+            setOnClickListener { showTrackSelectorDialog() }
+        }
+        topBar.addView(trackBtn)
+
+        nextEpBtn = Button(this).apply {
+            text = "Siguiente ▶"
+            textSize = 12f
+            isFocusable = true
+            setTextColor(0xFF09070D.toInt())
+            setBackgroundColor(0xFFE6BD70.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+            visibility = View.GONE
+            setOnClickListener { playNextEpisode() }
+        }
+        topBar.addView(nextEpBtn)
 
         root.addView(topBar)
         return root
@@ -485,9 +661,9 @@ class PlayerActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     private fun initPlayer(url: String) {
         mainHandler.removeCallbacks(slowLoadRunnable)
+        mainHandler.removeCallbacks(nextCountdownRunnable)
         mainHandler.postDelayed(slowLoadRunnable, 12_000)
 
-        // Tuned for low-RAM devices (Flow Box / modest Smart TV) + fast startup
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(12_000, 32_000, 800, 1_800)
             .setTargetBufferBytes(24 * 1024 * 1024)
@@ -535,6 +711,11 @@ class PlayerActivity : ComponentActivity() {
                     Player.STATE_ENDED -> {
                         mainHandler.removeCallbacks(slowLoadRunnable)
                         loadingBox.visibility = View.GONE
+                        if (nextEpisodeUrls.isNotEmpty()) {
+                            nextCountdown = 5
+                            nextBanner.visibility = View.VISIBLE
+                            mainHandler.post(nextCountdownRunnable)
+                        }
                     }
                 }
             }
@@ -600,6 +781,7 @@ class PlayerActivity : ComponentActivity() {
     private fun releasePlayer() {
         saveCurrentProgress()
         mainHandler.removeCallbacks(slowLoadRunnable)
+        mainHandler.removeCallbacks(nextCountdownRunnable)
         playerView.player = null
         player?.release()
         player = null
