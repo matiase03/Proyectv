@@ -47,6 +47,12 @@ class PrefsManager(context: Context) {
         }
     }
 
+    fun isAddonsOnlyMode(): Boolean = prefs.getBoolean("addons_only_mode", false)
+
+    fun setAddonsOnlyMode(enabled: Boolean) {
+        prefs.edit().putBoolean("addons_only_mode", enabled).apply()
+    }
+
     fun getDefaultServer(): String =
         prefs.getString("server_url", BuildConfig.DEFAULT_SERVER) ?: BuildConfig.DEFAULT_SERVER
 

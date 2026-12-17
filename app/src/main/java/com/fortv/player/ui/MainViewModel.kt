@@ -92,10 +92,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (saved.isNotEmpty()) {
             _uiState.value = _uiState.value.copy(isLoggedIn = true)
             bootWithCache(saved)
+        } else if (prefs.isAddonsOnlyMode()) {
+            _uiState.value = _uiState.value.copy(isLoggedIn = true)
+            loadTmdbOnlyCatalog()
         }
     }
 
     fun getDefaultServer(): String = prefs.getDefaultServer()
+
+    fun enterAddonsOnlyMode() {
+        prefs.setAddonsOnlyMode(true)
+        _uiState.value = _uiState.value.copy(isLoggedIn = true, error = null)
+        loadTmdbOnlyCatalog()
+    }
+
+    fun loadTmdbOnlyCatalog() {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            try {
+                val (mCats, movies) = TmdbApi.fetchTmdbCatalogMovies()
+                val (sCats, series) = TmdbApi.fetchTmdbCatalogSeries()
+                val actors = TmdbApi.fetchPopularActors()
+                val trendingM = movies.filter { it.tmdbRank != Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(15)
+                val trendingS = series.filter { it.tmdbRank != Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(15)
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    vodCategories = mCats,
+                    vodMovies = movies,
+                    trendingMovies = trendingM,
+                    seriesCategories = sCats,
+                    seriesList = series,
+                    trendingSeries = trendingS,
+                    popularActors = actors,
+                    homeSections = buildHomeSections(mCats, movies),
+                    error = if (movies.isEmpty()) "No se pudo cargar TMDB (verificá TMDB_CODE)." else null
+                )
+                scheduleFilter(immediate = true)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = "Error cargando catálogo TMDB: ${e.message}"
+                )
+            }
+        }
+    }
 
     private suspend fun authenticateSmart(serverUrl: String, username: String, password: String): XtreamCredentials {
         val trimmed = serverUrl.trim().trimEnd('/')
@@ -621,7 +662,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             try {
-                val iptvDeferred = async { runCatching { XtreamApi.getVodInfo(movie.creds, movie.streamId) }.getOrDefault(VodDetails()) }
+                val iptvDeferred = async { if (movie.creds.cleanServer == "addons://local") VodDetails() else runCatching { XtreamApi.getVodInfo(movie.creds, movie.streamId) }.getOrDefault(VodDetails()) }
                 val tmdbDeferred = async { runCatching { TmdbApi.enrichMovie(movie.name) }.getOrNull() }
                 val iptv = iptvDeferred.await()
                 val tmdb = tmdbDeferred.await()
@@ -665,6 +706,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             try {
+                if (series.creds.cleanServer == "addons://local") {
+                    val tmdbSeries = TmdbApi.fetchTmdbSeriesDetails(series.seriesId)
+                    _uiState.value = _uiState.value.copy(seriesDetails = tmdbSeries, isLoadingSeriesDetails = false)
+                    return@launch
+                }
                 val iptvDeferred = async { XtreamApi.getSeriesInfo(series.creds, series.seriesId) }
                 val tmdbDeferred = async { runCatching { TmdbApi.enrichSeries(series.name, series.releaseDate) }.getOrNull() }
                 val iptv = iptvDeferred.await()

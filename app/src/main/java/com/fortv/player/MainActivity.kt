@@ -329,7 +329,8 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 defaultServer = vm.getDefaultServer(),
                 isLoading = state.isLoading,
                 error = state.error,
-                onLogin = { s, u, p -> vm.loginFirstServer(s, u, p) }
+                onLogin = { s, u, p -> vm.loginFirstServer(s, u, p) },
+                onEnterAddonsOnly = { vm.enterAddonsOnlyMode() }
             )
         }
         state.selectedMovie != null -> {
@@ -451,7 +452,8 @@ fun LoginScreen(
     defaultServer: String,
     isLoading: Boolean,
     error: String?,
-    onLogin: (String, String, String) -> Unit
+    onLogin: (String, String, String) -> Unit,
+    onEnterAddonsOnly: () -> Unit = {}
 ) {
     var server by remember { mutableStateOf(defaultServer) }
     var username by remember { mutableStateOf("") }
@@ -527,6 +529,15 @@ fun LoginScreen(
                             onLogin(server, username, password)
                         }
                     }
+                )
+                Spacer(Modifier.height(10.dp))
+                TvActionButton(
+                    text = "Entrar solo con Addons (TMDB)",
+                    icon = Icons.Default.Extension,
+                    containerColor = VioletaOscuro,
+                    contentColor = BlancoNieve,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onEnterAddonsOnly
                 )
             }
         }
@@ -1882,6 +1893,20 @@ fun MovieDetailScreen(
                 Text(metaParts.joinToString("  •  "), color = Color.LightGray, fontSize = 13.sp)
             }
 
+            var addonStreams by remember(movie.uniqueKey) { mutableStateOf<List<AddonStream>>(emptyList()) }
+            var loadingAddons by remember(movie.uniqueKey) { mutableStateOf(false) }
+            var addonsChecked by remember(movie.uniqueKey) { mutableStateOf(false) }
+            val imdbId = details?.imdbId.orEmpty()
+            LaunchedEffect(movie.uniqueKey, imdbId) {
+                if (imdbId.isNotBlank()) {
+                    loadingAddons = true
+                    addonsChecked = false
+                    val addons = PrefsManager(context).getAddons()
+                    addonStreams = StremioAddonClient.fetchStreams(addons, "movie", imdbId)
+                    loadingAddons = false
+                    addonsChecked = true
+                }
+            }
             val sources = remember(movie) { movie.altSources.ifEmpty { listOf(movie) } }
             var selectedSrcIdx by remember(movie) { mutableStateOf(0) }
             val activeSrc = sources.getOrElse(selectedSrcIdx) { movie }
@@ -1901,6 +1926,24 @@ fun MovieDetailScreen(
                     contentColor = Color.Black,
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        if (movie.creds.cleanServer == "addons://local") {
+                            val firstAddon = addonStreams.firstOrNull()
+                            if (firstAddon != null) {
+                                PlayerActivity.launch(
+                                    context,
+                                    movie.name,
+                                    firstAddon.url,
+                                    extraFallbacks = addonStreams.drop(1).map { it.url },
+                                    historyKey = "${movie.uniqueKey}_addon",
+                                    imageUrl = heroImage,
+                                    backdropUrl = heroImage,
+                                    logoUrl = details?.logoUrl.orEmpty(),
+                                    overview = details?.plot.orEmpty(),
+                                    mediaTypeLabel = "Película · ${firstAddon.addonName}"
+                                )
+                            }
+                            return@TvActionButton
+                        }
                         val ordered = listOf(activeSrc) + sources.filterIndexed { i, _ -> i != selectedSrcIdx }
                         val primary = XtreamApi.movieUrl(ordered.first().creds, ordered.first().streamId, ordered.first().extension)
                         val fallbacks = ordered.drop(1).map { XtreamApi.movieUrl(it.creds, it.streamId, it.extension) }
@@ -1953,19 +1996,12 @@ fun MovieDetailScreen(
                 }
             }
 
-            var addonStreams by remember(movie.uniqueKey) { mutableStateOf<List<AddonStream>>(emptyList()) }
-            var loadingAddons by remember(movie.uniqueKey) { mutableStateOf(false) }
-            val imdbId = details?.imdbId.orEmpty()
-            LaunchedEffect(movie.uniqueKey, imdbId) {
-                if (imdbId.isNotBlank()) {
-                    loadingAddons = true
-                    val addons = PrefsManager(context).getAddons()
-                    addonStreams = StremioAddonClient.fetchStreams(addons, "movie", imdbId)
-                    loadingAddons = false
-                }
-            }
             if (loadingAddons) {
                 Text("Buscando en Addon Latam / DeepFlix...", color = DoradoCalido, fontSize = 12.sp)
+            } else if (addonsChecked && addonStreams.isEmpty()) {
+                Text("Addons ($imdbId): sin enlaces directos disponibles.", color = Color.Gray, fontSize = 11.sp)
+            } else if (!isLoading && imdbId.isBlank()) {
+                Text("Addons: sin ID de IMDb (¿TMDB_CODE cargado?).", color = Color.Gray, fontSize = 11.sp)
             } else if (addonStreams.isNotEmpty()) {
                 Text("Addons (Latino / Directo)", color = RoseGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2315,6 +2351,7 @@ fun AccountScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2337,11 +2374,8 @@ fun AccountScreen(
             fontSize = 13.sp
         )
 
-        LazyColumn(
-            modifier = Modifier.weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(state.connectedServers, key = { it.creds.id }) { srv ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.connectedServers.forEach { srv ->
                 Card(colors = CardDefaults.cardColors(containerColor = NetflixCard), modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -2487,6 +2521,7 @@ fun AccountScreen(
             modifier = Modifier.fillMaxWidth(),
             onClick = onLogout
         )
+        Spacer(Modifier.height(24.dp))
     }
 
     if (manualUpdateInfo != null) {

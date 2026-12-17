@@ -316,4 +316,173 @@ object TmdbApi {
             }
         }
     }
+
+    val addonsCreds = XtreamCredentials("addons://local", "addons", "local")
+
+    suspend fun fetchTmdbCatalogMovies(): Pair<List<CategoryItem>, List<VodMovie>> = withContext(Dispatchers.IO) {
+        if (!isEnabled) return@withContext emptyList<CategoryItem>() to emptyList()
+        val defs = listOf(
+            Triple("tmdb_trend", "Tendencias", "/trending/movie/week?language=es-MX&page=1"),
+            Triple("tmdb_pop", "Populares", "/movie/popular?language=es-MX&page=1"),
+            Triple("tmdb_now", "En cines y estrenos", "/movie/now_playing?language=es-MX&page=1"),
+            Triple("tmdb_action", "Acción", "/discover/movie?language=es-MX&with_genres=28&sort_by=popularity.desc&page=1"),
+            Triple("tmdb_comedy", "Comedia", "/discover/movie?language=es-MX&with_genres=35&sort_by=popularity.desc&page=1"),
+            Triple("tmdb_horror", "Terror", "/discover/movie?language=es-MX&with_genres=27&sort_by=popularity.desc&page=1"),
+            Triple("tmdb_xmas", "Navidad", "/discover/movie?language=es-MX&with_keywords=207317&sort_by=popularity.desc&page=1"),
+            Triple("tmdb_anim", "Animación", "/discover/movie?language=es-MX&with_genres=16&sort_by=popularity.desc&page=1")
+        )
+        val cats = defs.map { CategoryItem(it.first, it.second, addonsCreds) }
+        val byId = LinkedHashMap<Int, VodMovie>()
+        defs.forEachIndexed { cIdx, (catId, _, path) ->
+            val json = fetchTmdbJson(path) ?: return@forEachIndexed
+            val arr = json.optJSONArray("results") ?: return@forEachIndexed
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optInt("id", 0)
+                if (id <= 0) continue
+                val title = o.optString("title", "").ifBlank { o.optString("original_title", "") }
+                if (title.isBlank()) continue
+                val poster = o.optString("poster_path", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { "$IMG_POSTER$it" }
+                    .orEmpty()
+                val vote = o.optDouble("vote_average", 0.0)
+                val ratingStr = if (vote > 0.0) String.format(Locale.US, "%.1f", vote) else ""
+                val catKey = "${addonsCreds.id}_$catId"
+                val existing = byId[id]
+                if (existing != null) {
+                    byId[id] = existing.copy(allCategoryKeys = existing.allCategoryKeys + catKey)
+                } else {
+                    val norm = CategoryNormalizer.searchNorm(title)
+                    byId[id] = VodMovie(
+                        streamId = id,
+                        name = title,
+                        iconUrl = poster,
+                        categoryId = catId,
+                        rating = ratingStr,
+                        extension = "mp4",
+                        creds = addonsCreds,
+                        added = 10000L - (cIdx * 50 + i),
+                        ratingValue = vote,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", ""),
+                        mergedCategoryKey = catKey,
+                        allCategoryKeys = setOf(catKey),
+                        tmdbRank = if (cIdx == 0) i else Int.MAX_VALUE,
+                        tmdbRating = ratingStr,
+                        tmdbRatingValue = vote
+                    )
+                }
+            }
+        }
+        cats to byId.values.toList()
+    }
+
+    suspend fun fetchTmdbCatalogSeries(): Pair<List<CategoryItem>, List<SeriesItem>> = withContext(Dispatchers.IO) {
+        if (!isEnabled) return@withContext emptyList<CategoryItem>() to emptyList()
+        val defs = listOf(
+            Triple("tmdb_tv_trend", "Tendencias Series", "/trending/tv/week?language=es-MX&page=1"),
+            Triple("tmdb_tv_pop", "Series Populares", "/tv/popular?language=es-MX&page=1"),
+            Triple("tmdb_tv_top", "Mejor puntuadas", "/tv/top_rated?language=es-MX&page=1")
+        )
+        val cats = defs.map { CategoryItem(it.first, it.second, addonsCreds) }
+        val byId = LinkedHashMap<Int, SeriesItem>()
+        defs.forEachIndexed { cIdx, (catId, _, path) ->
+            val json = fetchTmdbJson(path) ?: return@forEachIndexed
+            val arr = json.optJSONArray("results") ?: return@forEachIndexed
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optInt("id", 0)
+                if (id <= 0) continue
+                val name = o.optString("name", "").ifBlank { o.optString("original_name", "") }
+                if (name.isBlank()) continue
+                val poster = o.optString("poster_path", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { "$IMG_POSTER$it" }
+                    .orEmpty()
+                val vote = o.optDouble("vote_average", 0.0)
+                val ratingStr = if (vote > 0.0) String.format(Locale.US, "%.1f", vote) else ""
+                val date = o.optString("first_air_date", "")
+                val catKey = "${addonsCreds.id}_$catId"
+                val existing = byId[id]
+                if (existing != null) {
+                    byId[id] = existing.copy(allCategoryKeys = existing.allCategoryKeys + catKey)
+                } else {
+                    val norm = CategoryNormalizer.searchNorm(name)
+                    byId[id] = SeriesItem(
+                        seriesId = id,
+                        name = name,
+                        coverUrl = poster,
+                        categoryId = catId,
+                        rating = ratingStr,
+                        plot = o.optString("overview", ""),
+                        releaseDate = date,
+                        creds = addonsCreds,
+                        lastModified = 10000L - (cIdx * 50 + i),
+                        ratingValue = vote,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", ""),
+                        mergedCategoryKey = catKey,
+                        allCategoryKeys = setOf(catKey),
+                        tmdbRank = if (cIdx == 0) i else Int.MAX_VALUE,
+                        tmdbRating = ratingStr,
+                        tmdbRatingValue = vote
+                    )
+                }
+            }
+        }
+        cats to byId.values.toList()
+    }
+
+    suspend fun fetchTmdbSeriesDetails(tmdbId: Int): SeriesDetails = withContext(Dispatchers.IO) {
+        if (!isEnabled || tmdbId <= 0) return@withContext SeriesDetails()
+        val detail = fetchTmdbJson("/tv/$tmdbId?language=es-MX&append_to_response=credits,videos,images,external_ids&include_image_language=es,en,null")
+            ?: return@withContext SeriesDetails()
+        val enriched = parseEnrichment(detail, isMovie = false)
+        val seasonsArr = detail.optJSONArray("seasons")
+        val epMap = LinkedHashMap<Int, List<EpisodeItem>>()
+        if (seasonsArr != null) {
+            for (s in 0 until seasonsArr.length()) {
+                val so = seasonsArr.optJSONObject(s) ?: continue
+                val sNum = so.optInt("season_number", 0)
+                if (sNum <= 0 || sNum > 10) continue
+                val sJson = fetchTmdbJson("/tv/$tmdbId/season/$sNum?language=es-MX") ?: continue
+                val epsArr = sJson.optJSONArray("episodes") ?: continue
+                val epList = buildList {
+                    for (e in 0 until epsArr.length()) {
+                        val eo = epsArr.optJSONObject(e) ?: continue
+                        val eNum = eo.optInt("episode_number", e + 1)
+                        val still = eo.optString("still_path", "")
+                            .takeIf { it.isNotBlank() && it != "null" }
+                            ?.let { "https://image.tmdb.org/t/p/w300$it" }
+                            .orEmpty()
+                        add(
+                            EpisodeItem(
+                                id = "${tmdbId}_${sNum}_$eNum",
+                                title = eo.optString("name", "Episodio $eNum"),
+                                season = sNum,
+                                episodeNum = eNum,
+                                extension = "mp4",
+                                duration = eo.optInt("runtime", 0).takeIf { it > 0 }?.let { "$it min" }.orEmpty(),
+                                plot = eo.optString("overview", ""),
+                                imageUrl = still
+                            )
+                        )
+                    }
+                }
+                if (epList.isNotEmpty()) epMap[sNum] = epList
+            }
+        }
+        SeriesDetails(
+            backdropUrl = enriched.backdropUrl,
+            plot = enriched.overview,
+            genre = enriched.genres,
+            cast = enriched.cast,
+            logoUrl = enriched.logoUrl,
+            trailerUrl = enriched.trailerUrl,
+            tmdbRating = enriched.rating,
+            imdbId = enriched.imdbId,
+            episodesBySeason = epMap
+        )
+    }
 }
