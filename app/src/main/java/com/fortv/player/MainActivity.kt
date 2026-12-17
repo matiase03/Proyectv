@@ -1887,7 +1887,7 @@ private fun UnifiedSearchScreen(
             }
         } else if (combined.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Sin resultados para "$q".", color = Color.Gray, fontSize = 14.sp)
+                Text("Sin resultados para «$q».", color = Color.Gray, fontSize = 14.sp)
             }
         } else {
             Text(
