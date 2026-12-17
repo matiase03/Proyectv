@@ -2,16 +2,22 @@ package com.fortv.player
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -23,17 +29,22 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import com.fortv.player.data.XtreamApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import coil.imageLoader
+import coil.request.ImageRequest
+import com.fortv.player.data.XtreamApi
+import okhttp3.Request
 
 class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private lateinit var introOverlay: FrameLayout
+    private lateinit var introStatusText: TextView
     private lateinit var loadingBox: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var titleText: TextView
@@ -46,13 +57,20 @@ class PlayerActivity : ComponentActivity() {
     private var historyKey: String = ""
     private var historyTitle: String = ""
     private var historyImage: String = ""
+    private var backdropUrl: String = ""
+    private var logoUrl: String = ""
+    private var overviewText: String = ""
+    private var mediaTypeLabel: String = "Película"
     private var startPositionMs: Long = 0L
+    private var hasRenderedFirstFrame = false
     private var fallbackIndex = 0
-    private var useOkHttp = false
+    private var useOkHttp = true
     private val mainHandler = Handler(Looper.getMainLooper())
     private val slowLoadRunnable = Runnable {
         if (player?.playbackState != Player.STATE_READY) {
-            statusText.text = "El servidor tarda en responder...\n(Verificá que no haya otra reproducción abierta)"
+            val msg = "El servidor tarda en responder...\n(Verificá que no haya otra reproducción abierta)"
+            statusText.text = msg
+            introStatusText.text = "El servidor tarda en responder..."
         }
     }
 
@@ -62,7 +80,32 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_FALLBACK_URL = "extra_fallback_url"
         private const val EXTRA_HISTORY_KEY = "extra_history_key"
         private const val EXTRA_IMAGE_URL = "extra_image_url"
+        private const val EXTRA_BACKDROP_URL = "extra_backdrop_url"
+        private const val EXTRA_LOGO_URL = "extra_logo_url"
+        private const val EXTRA_OVERVIEW = "extra_overview"
+        private const val EXTRA_MEDIA_TYPE = "extra_media_type"
         private const val EXTRA_START_POS = "extra_start_pos"
+
+        @Volatile
+        private var lastPrewarmedUrl: String = ""
+
+        fun prewarmUrl(url: String) {
+            if (url.isBlank() || url == lastPrewarmedUrl) return
+            lastPrewarmedUrl = url
+            Thread {
+                runCatching {
+                    val req = Request.Builder()
+                        .url(url)
+                        .head()
+                        .header("User-Agent", "IPTVSmartersPlayer")
+                        .build()
+                    XtreamApi.httpClient.newCall(req).execute().use { /* keep-alive pool warmed */ }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+        }
 
         fun launch(
             context: Context,
@@ -72,6 +115,10 @@ class PlayerActivity : ComponentActivity() {
             extraFallbacks: List<String> = emptyList(),
             historyKey: String = "",
             imageUrl: String = "",
+            backdropUrl: String = "",
+            logoUrl: String = "",
+            overview: String = "",
+            mediaTypeLabel: String = "Película",
             startPositionMs: Long = 0L
         ) {
             val allFallbacks = ArrayList<String>()
@@ -83,24 +130,39 @@ class PlayerActivity : ComponentActivity() {
                 putStringArrayListExtra(EXTRA_FALLBACK_URL, allFallbacks)
                 putExtra(EXTRA_HISTORY_KEY, historyKey)
                 putExtra(EXTRA_IMAGE_URL, imageUrl)
+                putExtra(EXTRA_BACKDROP_URL, backdropUrl.ifBlank { imageUrl })
+                putExtra(EXTRA_LOGO_URL, logoUrl)
+                putExtra(EXTRA_OVERVIEW, overview)
+                putExtra(EXTRA_MEDIA_TYPE, mediaTypeLabel)
                 putExtra(EXTRA_START_POS, startPositionMs)
             }
             context.startActivity(intent)
         }
     }
 
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        v.toFloat(),
+        resources.displayMetrics
+    ).toInt()
+
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContentView(createContentView())
 
         primaryUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         fallbackUrls = intent.getStringArrayListExtra(EXTRA_FALLBACK_URL) ?: emptyList()
         historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY) ?: ""
         historyTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
         historyImage = intent.getStringExtra(EXTRA_IMAGE_URL) ?: ""
+        backdropUrl = intent.getStringExtra(EXTRA_BACKDROP_URL) ?: historyImage
+        logoUrl = intent.getStringExtra(EXTRA_LOGO_URL) ?: ""
+        overviewText = intent.getStringExtra(EXTRA_OVERVIEW) ?: ""
+        mediaTypeLabel = intent.getStringExtra(EXTRA_MEDIA_TYPE) ?: "Película"
         startPositionMs = intent.getLongExtra(EXTRA_START_POS, 0L)
+
+        setContentView(createContentView())
         titleText.text = historyTitle
 
         initPlayer(primaryUrl)
@@ -130,6 +192,7 @@ class PlayerActivity : ComponentActivity() {
         }
         root.addView(playerView)
 
+        // Small spinner shown only on mid-playback rebuffers
         loadingBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -138,25 +201,195 @@ class PlayerActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
-            visibility = View.VISIBLE
+            visibility = View.GONE
         }
-        loadingBox.addView(ProgressBar(this))
-
+        loadingBox.addView(ProgressBar(this).apply {
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFB94AFF.toInt())
+        })
         statusText = TextView(this).apply {
-            text = "Conectando al servidor..."
-            setTextColor(0xFFCCCCCC.toInt())
-            textSize = 14f
+            text = "Cargando video..."
+            setTextColor(0xFFE8E0F5.toInt())
+            textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(24, 16, 24, 0)
+            setPadding(dp(16), dp(8), dp(16), 0)
         }
         loadingBox.addView(statusText)
         root.addView(loadingBox)
 
+        // Fylmo-style cinematic intro loading overlay
+        introOverlay = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(0xFF09070D.toInt())
+            visibility = View.VISIBLE
+        }
+
+        if (backdropUrl.isNotBlank()) {
+            val bgImage = ImageView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = 0.72f
+            }
+            introOverlay.addView(bgImage)
+            imageLoader.enqueue(
+                ImageRequest.Builder(this)
+                    .data(backdropUrl)
+                    .size(960, 540)
+                    .crossfade(false)
+                    .target(bgImage)
+                    .build()
+            )
+        }
+
+        val leftScrim = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xF509070D.toInt(), 0xCC09070D.toInt(), 0x3309070D.toInt())
+            )
+        }
+        introOverlay.addView(leftScrim)
+
+        val bottomScrim = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(0xF509070D.toInt(), 0x6609070D.toInt(), 0x1109070D.toInt())
+            )
+        }
+        introOverlay.addView(bottomScrim)
+
+        // Subtle Sabri Player badge top-right
+        val brandBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(0x99160D20.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0x66B94AFF.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = dp(22)
+                marginEnd = dp(26)
+            }
+        }
+        brandBadge.addView(ImageView(this).apply {
+            setImageResource(R.drawable.sabri_avatar)
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        })
+        brandBadge.addView(TextView(this).apply {
+            text = "Sabri Player"
+            setTextColor(0xFFF5F1FA.toInt())
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        introOverlay.addView(brandBadge)
+
+        // Bottom-left cinematic metadata stack (logo/title, type, synopsis, spinner)
+        val infoStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                dp(460),
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START
+            ).apply {
+                marginStart = dp(42)
+                bottomMargin = dp(40)
+            }
+        }
+
+        if (logoUrl.isNotBlank()) {
+            val logoView = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(260), dp(78)).apply { bottomMargin = dp(8) }
+                scaleType = ImageView.ScaleType.FIT_START
+                adjustViewBounds = true
+            }
+            infoStack.addView(logoView)
+            imageLoader.enqueue(
+                ImageRequest.Builder(this)
+                    .data(logoUrl)
+                    .size(520, 160)
+                    .crossfade(false)
+                    .target(logoView)
+                    .build()
+            )
+        } else {
+            infoStack.addView(TextView(this).apply {
+                text = historyTitle
+                setTextColor(0xFFF5F1FA.toInt())
+                textSize = 26f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, 0, 0, dp(6))
+            })
+        }
+
+        infoStack.addView(TextView(this).apply {
+            text = mediaTypeLabel
+            setTextColor(0xFFE6BD70.toInt())
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        })
+
+        if (overviewText.isNotBlank()) {
+            infoStack.addView(TextView(this).apply {
+                text = overviewText
+                setTextColor(0xFFDCD3EB.toInt())
+                textSize = 13f
+                setLineSpacing(dp(2).toFloat(), 1f)
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, 0, 0, dp(16))
+            })
+        }
+
+        val prepRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        prepRow.addView(ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFB94AFF.toInt())
+        })
+        introStatusText = TextView(this).apply {
+            text = "Preparando reproducción"
+            setTextColor(0xFFF5F1FA.toInt())
+            textSize = 14f
+        }
+        prepRow.addView(introStatusText)
+        infoStack.addView(prepRow)
+        introOverlay.addView(infoStack)
+        root.addView(introOverlay)
+
+        // Error box
         errorBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(48, 36, 48, 36)
-            setBackgroundColor(0xEE160D20.toInt())
+            setPadding(dp(28), dp(22), dp(28), dp(22))
+            background = GradientDrawable().apply {
+                setColor(0xEE160D20.toInt())
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), 0x88B94AFF.toInt())
+            }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -166,10 +399,10 @@ class PlayerActivity : ComponentActivity() {
         }
 
         errorText = TextView(this).apply {
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(Color.WHITE)
             textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
+            setPadding(0, 0, 0, dp(16))
         }
         errorBox.addView(errorText)
 
@@ -183,10 +416,12 @@ class PlayerActivity : ComponentActivity() {
             isFocusable = true
             setOnClickListener {
                 fallbackIndex = 0
-                useOkHttp = false
+                useOkHttp = true
+                hasRenderedFirstFrame = false
                 errorBox.visibility = View.GONE
-                statusText.text = "Reconectando..."
-                loadingBox.visibility = View.VISIBLE
+                introStatusText.text = "Reconectando..."
+                introOverlay.alpha = 1f
+                introOverlay.visibility = View.VISIBLE
                 releasePlayer()
                 initPlayer(primaryUrl)
             }
@@ -206,8 +441,8 @@ class PlayerActivity : ComponentActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(24, 24, 24, 16)
-            setBackgroundColor(0x66000000)
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+            setBackgroundColor(0x44000000)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -218,15 +453,15 @@ class PlayerActivity : ComponentActivity() {
         val backBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_revert)
             setBackgroundColor(0x00000000)
-            setColorFilter(0xFFFFFFFF.toInt())
+            setColorFilter(Color.WHITE)
             setOnClickListener { finish() }
         }
         topBar.addView(backBtn)
 
         titleText = TextView(this).apply {
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 16f
-            setPadding(20, 0, 0, 0)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setPadding(dp(12), 0, 0, 0)
         }
         topBar.addView(titleText)
 
@@ -234,14 +469,30 @@ class PlayerActivity : ComponentActivity() {
         return root
     }
 
+    private fun hideIntroOverlay() {
+        if (!hasRenderedFirstFrame) {
+            hasRenderedFirstFrame = true
+            introOverlay.animate()
+                .alpha(0f)
+                .setDuration(280)
+                .withEndAction { introOverlay.visibility = View.GONE }
+                .start()
+        } else {
+            introOverlay.visibility = View.GONE
+        }
+    }
+
     @OptIn(UnstableApi::class)
     private fun initPlayer(url: String) {
         mainHandler.removeCallbacks(slowLoadRunnable)
         mainHandler.postDelayed(slowLoadRunnable, 12_000)
 
+        // Tuned for low-RAM devices (Flow Box / modest Smart TV) + fast startup
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 45_000, 500, 1_500)
-            .setBackBuffer(5_000, true)
+            .setBufferDurationsMs(12_000, 32_000, 800, 1_800)
+            .setTargetBufferBytes(24 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBackBuffer(4_000, true)
             .build()
 
         val dataSourceFactory = if (useOkHttp) {
@@ -252,7 +503,7 @@ class PlayerActivity : ComponentActivity() {
                 .setUserAgent("IPTVSmartersPlayer")
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(8_000)
-                .setReadTimeoutMs(12_000)
+                .setReadTimeoutMs(14_000)
         }
 
         val renderersFactory = DefaultRenderersFactory(this)
@@ -269,12 +520,17 @@ class PlayerActivity : ComponentActivity() {
                 when (playbackState) {
                     Player.STATE_READY -> {
                         mainHandler.removeCallbacks(slowLoadRunnable)
+                        hideIntroOverlay()
                         loadingBox.visibility = View.GONE
                         errorBox.visibility = View.GONE
                     }
                     Player.STATE_BUFFERING -> {
-                        statusText.text = "Cargando video..."
-                        loadingBox.visibility = View.VISIBLE
+                        if (hasRenderedFirstFrame) {
+                            statusText.text = "Cargando video..."
+                            loadingBox.visibility = View.VISIBLE
+                        } else {
+                            introStatusText.text = "Preparando reproducción"
+                        }
                     }
                     Player.STATE_ENDED -> {
                         mainHandler.removeCallbacks(slowLoadRunnable)
@@ -284,49 +540,53 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                mainHandler.removeCallbacks(slowLoadRunnable)
-                if (!useOkHttp) {
-                    useOkHttp = true
-                    statusText.text = "Reintentando conexión..."
-                    releasePlayer()
-                    initPlayer(url)
-                } else if (fallbackIndex < fallbackUrls.size) {
+                if (fallbackIndex < fallbackUrls.size) {
                     val nextUrl = fallbackUrls[fallbackIndex++]
-                    useOkHttp = false
-                    statusText.text = "Probando servidor alternativo..."
+                    val msg = "Probando servidor alternativo..."
+                    statusText.text = msg
+                    introStatusText.text = msg
                     releasePlayer()
                     initPlayer(nextUrl)
-                } else {
-                    loadingBox.visibility = View.GONE
-                    val detail = error.cause?.message?.take(120) ?: error.errorCodeName
-                    errorText.text = "No se pudo reproducir\n(${error.errorCodeName}: $detail)"
-                    errorBox.visibility = View.VISIBLE
-                    retryBtn.requestFocus()
+                    return
                 }
+                if (useOkHttp) {
+                    useOkHttp = false
+                    val msg = "Reintentando conexión..."
+                    statusText.text = msg
+                    introStatusText.text = msg
+                    releasePlayer()
+                    initPlayer(url)
+                    return
+                }
+                mainHandler.removeCallbacks(slowLoadRunnable)
+                introOverlay.visibility = View.GONE
+                loadingBox.visibility = View.GONE
+                errorText.text = "No se pudo reproducir el video.\n(${error.errorCodeName})"
+                errorBox.visibility = View.VISIBLE
+                retryBtn.requestFocus()
             }
         })
 
+        player = exo
         playerView.player = exo
-        playerView.requestFocus()
-        exo.setMediaItem(MediaItem.fromUri(url))
-        if (startPositionMs > 5000L) {
+        exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        if (startPositionMs > 2_000L) {
             exo.seekTo(startPositionMs)
         }
         exo.prepare()
         exo.playWhenReady = true
-        player = exo
     }
 
     private fun saveCurrentProgress() {
-        val p = player ?: return
-        val key = historyKey.ifBlank { primaryUrl }
-        val dur = p.duration
-        val pos = p.currentPosition
-        if (key.isNotBlank() && dur > 10_000L) {
+        val exo = player ?: return
+        if (historyKey.isBlank() || primaryUrl.isBlank()) return
+        val pos = exo.currentPosition
+        val dur = exo.duration.coerceAtLeast(0L)
+        if (pos >= 3000L) {
             com.fortv.player.data.PrefsManager(this).saveWatchProgress(
                 com.fortv.player.data.WatchHistoryItem(
-                    key = key,
-                    title = historyTitle.ifBlank { "Video" },
+                    key = historyKey,
+                    title = historyTitle,
                     url = primaryUrl,
                     imageUrl = historyImage,
                     positionMs = pos,
@@ -340,6 +600,7 @@ class PlayerActivity : ComponentActivity() {
     private fun releasePlayer() {
         saveCurrentProgress()
         mainHandler.removeCallbacks(slowLoadRunnable)
+        playerView.player = null
         player?.release()
         player = null
     }

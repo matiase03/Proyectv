@@ -1442,7 +1442,11 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
                                         XtreamApi.movieUrl(featuredMovie.creds, featuredMovie.streamId, featuredMovie.extension),
                                         extraFallbacks = fallbacks,
                                         historyKey = featuredMovie.uniqueKey,
-                                        imageUrl = heroUrl
+                                        imageUrl = heroUrl,
+                                        backdropUrl = heroUrl,
+                                        logoUrl = heroLogo.orEmpty(),
+                                        overview = heroOverview,
+                                        mediaTypeLabel = "Película"
                                     )
                                 }
                             )
@@ -1881,6 +1885,9 @@ fun MovieDetailScreen(
             val sources = remember(movie) { movie.altSources.ifEmpty { listOf(movie) } }
             var selectedSrcIdx by remember(movie) { mutableStateOf(0) }
             val activeSrc = sources.getOrElse(selectedSrcIdx) { movie }
+            LaunchedEffect(activeSrc.uniqueKey) {
+                PlayerActivity.prewarmUrl(XtreamApi.movieUrl(activeSrc.creds, activeSrc.streamId, activeSrc.extension))
+            }
             val trailerUrl = details?.trailerUrl?.takeIf { it.isNotBlank() }
 
             Row(
@@ -1898,13 +1905,17 @@ fun MovieDetailScreen(
                         val primary = XtreamApi.movieUrl(ordered.first().creds, ordered.first().streamId, ordered.first().extension)
                         val fallbacks = ordered.drop(1).map { XtreamApi.movieUrl(it.creds, it.streamId, it.extension) }
                         PlayerActivity.launch(
-                        context,
-                        movie.name,
-                        primary,
-                        extraFallbacks = fallbacks,
-                        historyKey = movie.uniqueKey,
-                        imageUrl = heroImage
-                    )
+                            context,
+                            movie.name,
+                            primary,
+                            extraFallbacks = fallbacks,
+                            historyKey = movie.uniqueKey,
+                            imageUrl = heroImage,
+                            backdropUrl = heroImage,
+                            logoUrl = details?.logoUrl.orEmpty(),
+                            overview = details?.plot.orEmpty(),
+                            mediaTypeLabel = "Película"
+                        )
                     }
                 )
                 TvActionButton(
