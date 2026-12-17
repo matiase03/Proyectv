@@ -1907,11 +1907,39 @@ fun MovieDetailScreen(
                     addonsChecked = true
                 }
             }
-            val sources = remember(movie) { movie.altSources.ifEmpty { listOf(movie) } }
-            var selectedSrcIdx by remember(movie) { mutableStateOf(0) }
-            val activeSrc = sources.getOrElse(selectedSrcIdx) { movie }
-            LaunchedEffect(activeSrc.uniqueKey) {
-                PlayerActivity.prewarmUrl(XtreamApi.movieUrl(activeSrc.creds, activeSrc.streamId, activeSrc.extension))
+            val isAddonsOnlyMovie = movie.creds.cleanServer == "addons://local"
+            val xtreamSources = remember(movie, isAddonsOnlyMovie) {
+                if (isAddonsOnlyMovie) emptyList() else movie.altSources.ifEmpty { listOf(movie) }
+            }
+            var showSourcesDialog by remember(movie.uniqueKey) { mutableStateOf(false) }
+
+            data class PlayCandidate(val label: String, val url: String, val sourceTag: String, val score: Int)
+            val allCandidates = remember(addonStreams, xtreamSources) {
+                val addonCands = addonStreams.map { st ->
+                    val s = StremioAddonClient.scoreStream(st)
+                    val cleanInfo = st.title.ifBlank { st.info }.replace("
+", " ").trim()
+                    PlayCandidate(
+                        label = "${st.addonName} · $cleanInfo",
+                        url = st.url,
+                        sourceTag = st.addonName,
+                        score = s
+                    )
+                }
+                val xtreamCands = xtreamSources.map { src ->
+                    val url = XtreamApi.movieUrl(src.creds, src.streamId, src.extension)
+                    PlayCandidate(
+                        label = "${src.creds.hostLabel} · ${src.extension.uppercase()} (Xtream)",
+                        url = url,
+                        sourceTag = src.creds.hostLabel,
+                        score = 190
+                    )
+                }
+                (addonCands + xtreamCands).sortedByDescending { it.score }
+            }
+
+            LaunchedEffect(allCandidates.firstOrNull()?.url) {
+                allCandidates.firstOrNull()?.url?.let { PlayerActivity.prewarmUrl(it) }
             }
             val trailerUrl = details?.trailerUrl?.takeIf { it.isNotBlank() }
 
@@ -1920,46 +1948,34 @@ fun MovieDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TvActionButton(
-                    text = "Reproducir (${activeSrc.creds.hostLabel})",
+                    text = if (loadingAddons && allCandidates.isEmpty()) "Buscando..." else "Play",
                     icon = Icons.Default.PlayArrow,
                     containerColor = Color.White,
                     contentColor = Color.Black,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        if (movie.creds.cleanServer == "addons://local") {
-                            val firstAddon = addonStreams.firstOrNull()
-                            if (firstAddon != null) {
-                                PlayerActivity.launch(
-                                    context,
-                                    movie.name,
-                                    firstAddon.url,
-                                    extraFallbacks = addonStreams.drop(1).map { it.url },
-                                    historyKey = "${movie.uniqueKey}_addon",
-                                    imageUrl = heroImage,
-                                    backdropUrl = heroImage,
-                                    logoUrl = details?.logoUrl.orEmpty(),
-                                    overview = details?.plot.orEmpty(),
-                                    mediaTypeLabel = "Película · ${firstAddon.addonName}"
-                                )
-                            }
-                            return@TvActionButton
-                        }
-                        val ordered = listOf(activeSrc) + sources.filterIndexed { i, _ -> i != selectedSrcIdx }
-                        val primary = XtreamApi.movieUrl(ordered.first().creds, ordered.first().streamId, ordered.first().extension)
-                        val fallbacks = ordered.drop(1).map { XtreamApi.movieUrl(it.creds, it.streamId, it.extension) }
+                        val best = allCandidates.firstOrNull() ?: return@TvActionButton
+                        val fallbacks = allCandidates.drop(1).map { it.url }.distinct().take(6)
                         PlayerActivity.launch(
                             context,
                             movie.name,
-                            primary,
+                            best.url,
                             extraFallbacks = fallbacks,
                             historyKey = movie.uniqueKey,
                             imageUrl = heroImage,
                             backdropUrl = heroImage,
                             logoUrl = details?.logoUrl.orEmpty(),
                             overview = details?.plot.orEmpty(),
-                            mediaTypeLabel = "Película"
+                            mediaTypeLabel = "Película · ${best.sourceTag}"
                         )
                     }
+                )
+                TvActionButton(
+                    text = "Fuentes",
+                    icon = Icons.Default.Tune,
+                    containerColor = Color(0xFF272730),
+                    contentColor = Color.White,
+                    onClick = { showSourcesDialog = true }
                 )
                 TvActionButton(
                     text = if (isFavorite) "♥" else "♡",
@@ -1983,48 +1999,91 @@ fun MovieDetailScreen(
                 }
             }
 
-            if (sources.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(sources.size) { idx ->
-                        val src = sources[idx]
-                        TvChip(
-                            label = "${src.creds.hostLabel} · ${src.extension.uppercase()}",
-                            selected = idx == selectedSrcIdx,
-                            onClick = { selectedSrcIdx = idx }
-                        )
-                    }
-                }
+            if (loadingAddons) {
+                Text("Buscando el mejor enlace en latino...", color = DoradoCalido, fontSize = 12.sp)
+            } else if (allCandidates.isEmpty() && addonsChecked) {
+                Text("No se encontraron enlaces disponibles ($imdbId).", color = Color.Gray, fontSize = 11.sp)
+            } else if (allCandidates.isNotEmpty()) {
+                val top = allCandidates.first()
+                Text(
+                    "Mejor opción lista: ${top.label}",
+                    color = Color(0xFFC084FC),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            if (loadingAddons) {
-                Text("Buscando en Addon Latam / DeepFlix...", color = DoradoCalido, fontSize = 12.sp)
-            } else if (addonsChecked && addonStreams.isEmpty()) {
-                Text("Addons ($imdbId): sin enlaces directos disponibles.", color = Color.Gray, fontSize = 11.sp)
-            } else if (!isLoading && imdbId.isBlank()) {
-                Text("Addons: sin ID de IMDb (¿TMDB_CODE cargado?).", color = Color.Gray, fontSize = 11.sp)
-            } else if (addonStreams.isNotEmpty()) {
-                Text("Addons (Latino / Directo)", color = RoseGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(addonStreams) { st ->
-                        TvChip(
-                            label = "${st.addonName} · ${st.title}",
-                            selected = false,
-                            onClick = {
-                                PlayerActivity.launch(
-                                    context,
-                                    movie.name,
-                                    st.url,
-                                    historyKey = "${movie.uniqueKey}_addon",
-                                    imageUrl = heroImage,
-                                    backdropUrl = heroImage,
-                                    logoUrl = details?.logoUrl.orEmpty(),
-                                    overview = details?.plot.orEmpty(),
-                                    mediaTypeLabel = "Película · ${st.addonName}"
-                                )
-                            }
+            if (showSourcesDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSourcesDialog = false },
+                    containerColor = Color(0xFF160D20),
+                    title = {
+                        Text(
+                            "Elegir fuente (${allCandidates.size})",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
                         )
+                    },
+                    text = {
+                        if (allCandidates.isEmpty()) {
+                            Text(
+                                if (loadingAddons) "Todavía buscando enlaces..." else "Sin fuentes disponibles.",
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.heightIn(max = 360.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(allCandidates.size) { idx ->
+                                    val cand = allCandidates[idx]
+                                    val isBest = idx == 0
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isBest) Color(0xFF35105B) else Color(0xFF231636))
+                                            .clickable {
+                                                showSourcesDialog = false
+                                                val rest = allCandidates.filterIndexed { i, _ -> i != idx }.map { it.url }.distinct().take(6)
+                                                PlayerActivity.launch(
+                                                    context,
+                                                    movie.name,
+                                                    cand.url,
+                                                    extraFallbacks = rest,
+                                                    historyKey = movie.uniqueKey,
+                                                    imageUrl = heroImage,
+                                                    backdropUrl = heroImage,
+                                                    logoUrl = details?.logoUrl.orEmpty(),
+                                                    overview = details?.plot.orEmpty(),
+                                                    mediaTypeLabel = "Película · ${cand.sourceTag}"
+                                                )
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isBest) "★ ${cand.label}" else cand.label,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showSourcesDialog = false }) {
+                            Text("Cerrar", color = Color(0xFFC084FC))
+                        }
                     }
-                }
+                )
             }
 
             if (isLoading) {
