@@ -13,7 +13,8 @@ import java.util.concurrent.TimeUnit
 data class AddonSource(
     val name: String,
     val manifestUrl: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val locked: Boolean = false
 )
 
 data class AddonStream(

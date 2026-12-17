@@ -21,20 +21,25 @@ class PrefsManager(context: Context) {
     }
 
     fun getServers(): List<XtreamCredentials> {
+        if (isAddonsOnlyMode() || prefs.getBoolean("logged_out_explicit", false)) {
+            return emptyList()
+        }
         val raw = prefs.getString("servers_json", null)
-        if (!raw.isNullOrBlank()) {
-            val arr = JSONArray(raw)
-            val list = ArrayList<XtreamCredentials>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val server = o.optString("server", "")
-                val user = o.optString("user", "")
-                val pass = o.optString("pass", "")
-                if (server.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) {
-                    list.add(XtreamCredentials(server, user, pass))
+        if (raw != null) {
+            return runCatching {
+                val arr = JSONArray(raw)
+                val list = ArrayList<XtreamCredentials>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val server = o.optString("server", "")
+                    val user = o.optString("user", "")
+                    val pass = o.optString("pass", "")
+                    if (server.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) {
+                        list.add(XtreamCredentials(server, user, pass))
+                    }
                 }
-            }
-            if (list.isNotEmpty()) return list
+                list
+            }.getOrDefault(emptyList())
         }
 
         val legacyServer = prefs.getString("server_url", BuildConfig.DEFAULT_SERVER) ?: BuildConfig.DEFAULT_SERVER
@@ -51,6 +56,19 @@ class PrefsManager(context: Context) {
 
     fun setAddonsOnlyMode(enabled: Boolean) {
         prefs.edit().putBoolean("addons_only_mode", enabled).apply()
+    }
+
+    fun setLoggedOutExplicit(loggedOut: Boolean) {
+        prefs.edit().putBoolean("logged_out_explicit", loggedOut).apply()
+    }
+
+    fun clearServersOnly() {
+        prefs.edit()
+            .putString("servers_json", "[]")
+            .remove("server_url")
+            .remove("username")
+            .remove("password")
+            .apply()
     }
 
     fun getDefaultServer(): String =
@@ -114,28 +132,45 @@ class PrefsManager(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    private fun secretAddons(): List<AddonSource> = buildList {
+        val lbrid = BuildConfig.API_LBRID.trim()
+        if (lbrid.startsWith("http://") || lbrid.startsWith("https://")) {
+            add(AddonSource("Latinobrid (Integrado)", lbrid, enabled = true, locked = true))
+        }
+        val torrentio = BuildConfig.API_TORRENTIO.trim()
+        if (torrentio.startsWith("http://") || torrentio.startsWith("https://")) {
+            add(AddonSource("Torrentio (Integrado)", torrentio, enabled = true, locked = true))
+        }
+    }
+
     fun getAddons(): List<AddonSource> {
+        val locked = secretAddons()
+        val lockedUrls = locked.map { it.manifestUrl.trimEnd('/') }.toSet()
         val raw = prefs.getString("stremio_addons_json", null)
-        if (!raw.isNullOrBlank()) {
-            return runCatching {
+        val userAddons = if (!raw.isNullOrBlank()) {
+            runCatching {
                 val arr = JSONArray(raw)
                 buildList {
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
                         val name = o.optString("name", "")
-                        val url = o.optString("url", "")
+                        val url = o.optString("url", "").trim()
                         val enabled = o.optBoolean("enabled", true)
-                        if (url.isNotBlank()) add(AddonSource(name.ifBlank { "Addon" }, url, enabled))
+                        if (url.isNotBlank() && url.trimEnd('/') !in lockedUrls) {
+                            add(AddonSource(name.ifBlank { "Addon" }, url, enabled, locked = false))
+                        }
                     }
                 }
             }.getOrDefault(defaultAddons())
+        } else {
+            defaultAddons()
         }
-        return defaultAddons()
+        return locked + userAddons
     }
 
     fun saveAddons(addons: List<AddonSource>) {
         val arr = JSONArray()
-        addons.forEach { a ->
+        addons.filterNot { it.locked }.forEach { a ->
             val o = JSONObject()
             o.put("name", a.name)
             o.put("url", a.manifestUrl)
@@ -151,6 +186,13 @@ class PrefsManager(context: Context) {
     )
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit()
+            .putString("servers_json", "[]")
+            .remove("server_url")
+            .remove("username")
+            .remove("password")
+            .putBoolean("addons_only_mode", false)
+            .putBoolean("logged_out_explicit", true)
+            .apply()
     }
 }

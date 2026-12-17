@@ -2430,22 +2430,41 @@ fun AccountScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(addon.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(addon.manifestUrl, color = Color.Gray, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (addon.locked) {
+                        Text(
+                            "Configurado por sistema • Protegido",
+                            color = Color(0xFFC084FC),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(addon.manifestUrl, color = Color.Gray, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Switch(
-                    checked = addon.enabled,
-                    onCheckedChange = { checked ->
-                        val updated = addonsList.toMutableList().apply { set(idx, addon.copy(enabled = checked)) }
+                if (addon.locked) {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = "Protegido",
+                        tint = Color(0xFFC084FC),
+                        modifier = Modifier.padding(horizontal = 8.dp).size(18.dp)
+                    )
+                } else {
+                    Switch(
+                        checked = addon.enabled,
+                        onCheckedChange = { checked ->
+                            val updated = addonsList.toMutableList().apply { set(idx, addon.copy(enabled = checked)) }
+                            addonsList = updated
+                            PrefsManager(ctx).saveAddons(updated)
+                        }
+                    )
+                    IconButton(onClick = {
+                        val updated = addonsList.filterIndexed { i, _ -> i != idx }
                         addonsList = updated
                         PrefsManager(ctx).saveAddons(updated)
+                    }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Quitar addon", tint = Color(0xFFF87171))
                     }
-                )
-                IconButton(onClick = {
-                    val updated = addonsList.filterIndexed { i, _ -> i != idx }
-                    addonsList = updated
-                    PrefsManager(ctx).saveAddons(updated)
-                }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Quitar addon", tint = Color(0xFFF87171))
                 }
             }
         }

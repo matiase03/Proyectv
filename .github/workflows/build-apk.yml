@@ -47,6 +47,8 @@ jobs:
           XTREAM_USER: ${{ secrets.XTREAM_USER }}
           XTREAM_PASS: ${{ secrets.XTREAM_PASS }}
           TMDB_CODE: ${{ secrets.TMDB_CODE }}
+          API_TORRENTIO: ${{ secrets.API_TORRENTIO }}
+          API_LBRID: ${{ secrets.API_LBRID }}
           GITHUB_REPO: ${{ github.repository }}
           APP_VERSION_CODE: ${{ github.run_number }}
           KEYSTORE_PATH: release.jks

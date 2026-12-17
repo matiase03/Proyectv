@@ -88,13 +88,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             favoriteKeys = prefs.getFavorites(),
             watchHistory = prefs.getWatchHistory()
         )
-        val saved = prefs.getServers()
-        if (saved.isNotEmpty()) {
-            _uiState.value = _uiState.value.copy(isLoggedIn = true)
-            bootWithCache(saved)
-        } else if (prefs.isAddonsOnlyMode()) {
+        if (prefs.isAddonsOnlyMode()) {
             _uiState.value = _uiState.value.copy(isLoggedIn = true)
             loadTmdbOnlyCatalog()
+        } else {
+            val saved = prefs.getServers()
+            if (saved.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(isLoggedIn = true)
+                bootWithCache(saved)
+            }
         }
     }
 
@@ -102,6 +104,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enterAddonsOnlyMode() {
         prefs.setAddonsOnlyMode(true)
+        prefs.setLoggedOutExplicit(false)
+        prefs.clearServersOnly()
+        CatalogCache.clear(getApplication())
         _uiState.value = _uiState.value.copy(isLoggedIn = true, error = null)
         loadTmdbOnlyCatalog()
     }
@@ -168,6 +173,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val resolvedCreds = authenticateSmart(serverUrl, username, password)
+                prefs.setAddonsOnlyMode(false)
+                prefs.setLoggedOutExplicit(false)
                 val list = listOf(resolvedCreds)
                 prefs.saveServers(list)
                 _uiState.value = _uiState.value.copy(isLoggedIn = true, error = null)
@@ -194,6 +201,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     return@launch
                 }
+                prefs.setAddonsOnlyMode(false)
+                prefs.setLoggedOutExplicit(false)
                 val updated = existing + resolvedCreds
                 prefs.saveServers(updated)
                 _uiState.value = _uiState.value.copy(isAddingServer = false, addServerError = null)
@@ -548,6 +557,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() {
+        if (prefs.isAddonsOnlyMode()) {
+            loadTmdbOnlyCatalog()
+            return
+        }
         val servers = prefs.getServers()
         if (servers.isNotEmpty()) loadAllServers(servers)
     }

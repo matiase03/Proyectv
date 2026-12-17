@@ -8,7 +8,12 @@ val envServer = System.getenv("XTREAM_SERVER")?.takeIf { it.isNotBlank() } ?: "h
 val envUser = System.getenv("XTREAM_USER") ?: ""
 val envPass = System.getenv("XTREAM_PASS") ?: ""
 val envTmdbCode = System.getenv("TMDB_CODE")?.trim() ?: ""
+val envApiTorrentio = System.getenv("API_TORRENTIO")?.trim() ?: ""
+val envApiLbrid = System.getenv("API_LBRID")?.trim() ?: ""
 val envGithubRepo = System.getenv("GITHUB_REPO")?.trim() ?: ""
+
+fun escapeBuildConfig(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
 val envRunNumber = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
 val computedVersionCode = 100 + envRunNumber
 val computedVersionName = "2.0.$envRunNumber"
@@ -33,8 +38,10 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"$envServer\"")
         buildConfigField("String", "DEFAULT_USER", "\"$envUser\"")
         buildConfigField("String", "DEFAULT_PASS", "\"$envPass\"")
-        buildConfigField("String", "TMDB_API_KEY", "\"$envTmdbCode\"")
-        buildConfigField("String", "GITHUB_REPO", "\"$envGithubRepo\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"${escapeBuildConfig(envTmdbCode)}\"")
+        buildConfigField("String", "API_TORRENTIO", "\"${escapeBuildConfig(envApiTorrentio)}\"")
+        buildConfigField("String", "API_LBRID", "\"${escapeBuildConfig(envApiLbrid)}\"")
+        buildConfigField("String", "GITHUB_REPO", "\"${escapeBuildConfig(envGithubRepo)}\"")
     }
 
     signingConfigs {
