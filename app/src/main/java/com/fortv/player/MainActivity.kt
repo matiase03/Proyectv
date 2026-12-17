@@ -2135,6 +2135,14 @@ fun AccountScreen(
     onLogout: () -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val updScope = rememberCoroutineScope()
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateStatusMsg by remember { mutableStateOf<String?>(null) }
+    var manualUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var manualDownloading by remember { mutableStateOf(false) }
+    var manualProgress by remember { mutableStateOf(0f) }
+    var manualError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -2152,7 +2160,7 @@ fun AccountScreen(
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("Sabri Player", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("Servidores y Catálogo", fontSize = 13.sp, color = RoseGold)
+                Text("Servidores y Catálogo · v${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = RoseGold)
             }
         }
         Text(
@@ -2218,11 +2226,96 @@ fun AccountScreen(
         )
 
         TvActionButton(
+            text = if (checkingUpdate) "Buscando..." else "Buscar actualizaciones",
+            icon = Icons.Default.SystemUpdate,
+            containerColor = VioletaOscuro,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (!checkingUpdate) {
+                    checkingUpdate = true
+                    updateStatusMsg = null
+                    updScope.launch {
+                        val res = AppUpdater.checkForUpdateDetailed()
+                        checkingUpdate = false
+                        res.onSuccess { info ->
+                            if (info != null) {
+                                manualUpdateInfo = info
+                                updateStatusMsg = "Nueva versión disponible: ${info.tagName}"
+                            } else {
+                                updateStatusMsg = "Ya estás en la última versión (v${BuildConfig.VERSION_NAME})."
+                            }
+                        }.onFailure { err ->
+                            updateStatusMsg = "Error al buscar: ${err.message}"
+                        }
+                    }
+                }
+            }
+        )
+        if (!updateStatusMsg.isNullOrBlank()) {
+            Text(updateStatusMsg!!, color = DoradoCalido, fontSize = 12.sp)
+        }
+
+        TvActionButton(
             text = "Cerrar todas las sesiones",
             containerColor = Color(0xFF1F1618),
             contentColor = Color(0xFFF87171),
             modifier = Modifier.fillMaxWidth(),
             onClick = onLogout
+        )
+    }
+
+    if (manualUpdateInfo != null) {
+        val upd = manualUpdateInfo!!
+        AlertDialog(
+            onDismissRequest = { if (!manualDownloading) manualUpdateInfo = null },
+            containerColor = NegroViolaceo,
+            titleContentColor = BlancoNieve,
+            textContentColor = Color(0xFFDCD3EB),
+            title = { Text("Nueva actualización ${upd.tagName}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(upd.notes.ifBlank { "Hay una versión más nueva de Sabri Player lista para instalar." }, fontSize = 14.sp)
+                    if (manualDownloading) {
+                        LinearProgressIndicator(
+                            progress = { manualProgress },
+                            color = VioletaNeon,
+                            trackColor = VioletaOscuro,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Descargando ${(manualProgress * 100).toInt()}%...", color = DoradoCalido, fontSize = 12.sp)
+                    }
+                    if (!manualError.isNullOrBlank()) {
+                        Text(manualError!!, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TvActionButton(
+                    text = if (manualDownloading) "Descargando..." else "Actualizar",
+                    containerColor = VioletaPrincipal,
+                    contentColor = BlancoNieve,
+                    onClick = {
+                        if (!manualDownloading) {
+                            manualDownloading = true
+                            manualError = null
+                            updScope.launch {
+                                val res = AppUpdater.downloadAndInstall(ctx, upd) { p ->
+                                    manualProgress = p
+                                }
+                                manualDownloading = false
+                                res.onFailure { manualError = "No se pudo descargar: ${it.message}" }
+                            }
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                if (!manualDownloading) {
+                    TextButton(onClick = { manualUpdateInfo = null }) {
+                        Text("Más tarde", color = Color(0xFFB8A9CE))
+                    }
+                }
+            }
         )
     }
 

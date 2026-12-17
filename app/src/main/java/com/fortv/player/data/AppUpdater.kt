@@ -36,19 +36,26 @@ object AppUpdater {
         return if (n > 0) 100 + n else null
     }
 
-    suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
-        val repo = BuildConfig.GITHUB_REPO.trim()
-        if (repo.isBlank() || !repo.contains("/")) return@withContext null
-
-        val req = Request.Builder()
-            .url("https://api.github.com/repos/$repo/releases/latest")
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "SabriPlayer/${BuildConfig.VERSION_NAME}")
-            .build()
-
+    suspend fun checkForUpdateDetailed(): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
+            val repo = BuildConfig.GITHUB_REPO.trim()
+            if (repo.isBlank() || !repo.contains("/")) {
+                throw IllegalStateException("Repo no configurado en este build")
+            }
+
+            val req = Request.Builder()
+                .url("https://api.github.com/repos/$repo/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "SabriPlayer/${BuildConfig.VERSION_NAME}")
+                .build()
+
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
+                if (resp.code == 404) {
+                    throw IllegalStateException("HTTP 404: verificá que el repo sea público y tenga un Release")
+                }
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code}")
+                }
                 val body = resp.body?.string().orEmpty()
                 if (body.isBlank()) return@use null
                 val json = JSONObject(body)
@@ -75,8 +82,10 @@ object AppUpdater {
                     apkUrl = apkUrl
                 )
             }
-        }.getOrNull()
+        }
     }
+
+    suspend fun checkForUpdate(): AppUpdateInfo? = checkForUpdateDetailed().getOrNull()
 
     suspend fun downloadAndInstall(
         context: Context,
