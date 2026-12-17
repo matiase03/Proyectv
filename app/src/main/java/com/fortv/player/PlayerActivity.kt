@@ -700,16 +700,6 @@ class PlayerActivity : ComponentActivity() {
         }
         topBar.addView(titleText)
 
-        trackBtn = Button(this).apply {
-            text = "Audio/Sub"
-            textSize = 12f
-            isFocusable = true
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0x8835105B.toInt())
-            setOnClickListener { showTrackSelectorDialog() }
-        }
-        topBar.addView(trackBtn)
-
         nextEpBtn = Button(this).apply {
             text = "Siguiente ▶"
             textSize = 12f
@@ -724,8 +714,65 @@ class PlayerActivity : ComponentActivity() {
             setOnClickListener { playNextEpisode() }
         }
         topBar.addView(nextEpBtn)
-
         root.addView(topBar)
+
+        trackBtn = Button(this).apply {
+            text = "Audio y Subtítulos"
+            textSize = 12f
+            isAllCaps = false
+            isFocusable = true
+            setTextColor(0xFFF5F1FA.toInt())
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            minHeight = 0
+            minimumHeight = 0
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(0xB3160D20.toInt())
+                setStroke(dp(1), 0x88B94AFF.toInt())
+            }
+            setOnClickListener {
+                playerView.showController()
+                showTrackSelectorDialog()
+            }
+        }
+
+        val basicControls = playerView.findViewById<android.view.ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls)
+        var fallbackBottomBar: LinearLayout? = null
+        if (basicControls != null) {
+            trackBtn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            }
+            basicControls.addView(trackBtn, 0)
+        } else {
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(4), dp(16), dp(14))
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+                )
+            }
+            bar.addView(trackBtn)
+            root.addView(bar)
+            fallbackBottomBar = bar
+        }
+
+        playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                topBar.visibility = visibility
+                fallbackBottomBar?.visibility = visibility
+            }
+        )
+        topBar.visibility = View.GONE
+        fallbackBottomBar?.visibility = View.GONE
+
         return root
     }
 
