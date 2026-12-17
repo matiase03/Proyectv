@@ -385,7 +385,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(
                     vodCategories = mCats,
                     vodMovies = movies,
-                    filteredMovies = movies,
+                    filteredVodMovies = movies,
                     trendingMovies = trendingM,
                     homeSections = buildHomeSections(mCats, movies),
                     seriesCategories = sCats,

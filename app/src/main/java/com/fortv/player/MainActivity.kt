@@ -2069,8 +2069,7 @@ fun MovieDetailScreen(
             val allCandidates = remember(addonStreams, xtreamSources) {
                 val addonCands = addonStreams.map { st ->
                     val s = StremioAddonClient.scoreStream(st)
-                    val cleanInfo = st.title.ifBlank { st.info }.replace("
-", " ").trim()
+                    val cleanInfo = st.title.ifBlank { st.info }.replace("\n", " ").trim()
                     PlayCandidate(
                         label = "${st.addonName} · $cleanInfo",
                         url = st.url,
