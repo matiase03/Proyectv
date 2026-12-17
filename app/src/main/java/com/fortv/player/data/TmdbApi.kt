@@ -485,4 +485,78 @@ object TmdbApi {
             episodesBySeason = epMap
         )
     }
+
+    suspend fun searchMulti(query: String): Pair<List<VodMovie>, List<SeriesItem>> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (!isEnabled || clean.length < 2) return@withContext emptyList<VodMovie>() to emptyList()
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val json = fetchTmdbJson("/search/multi?language=es-MX&include_adult=false&page=1&query=$encoded")
+            ?: return@withContext emptyList<VodMovie>() to emptyList()
+        val arr = json.optJSONArray("results") ?: return@withContext emptyList<VodMovie>() to emptyList()
+        val movies = mutableListOf<VodMovie>()
+        val series = mutableListOf<SeriesItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val mediaType = o.optString("media_type", "")
+            val id = o.optInt("id", 0)
+            if (id <= 0) continue
+            val poster = o.optString("poster_path", "")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?.let { "$IMG_POSTER$it" }
+                .orEmpty()
+            val vote = o.optDouble("vote_average", 0.0)
+            val ratingStr = if (vote > 0.0) String.format(Locale.US, "%.1f", vote) else ""
+            if (mediaType == "movie") {
+                val title = o.optString("title", "").ifBlank { o.optString("original_title", "") }
+                if (title.isBlank()) continue
+                val norm = SearchUtils.normalize(title)
+                movies.add(
+                    VodMovie(
+                        streamId = id,
+                        name = title,
+                        iconUrl = poster,
+                        categoryId = "tmdb_search",
+                        rating = ratingStr,
+                        extension = "mp4",
+                        creds = addonsCreds,
+                        added = 10000L - i,
+                        ratingValue = vote,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", ""),
+                        mergedCategoryKey = "${addonsCreds.id}_tmdb_search",
+                        allCategoryKeys = setOf("${addonsCreds.id}_tmdb_search"),
+                        tmdbRank = i,
+                        tmdbRating = ratingStr,
+                        tmdbRatingValue = vote
+                    )
+                )
+            } else if (mediaType == "tv") {
+                val name = o.optString("name", "").ifBlank { o.optString("original_name", "") }
+                if (name.isBlank()) continue
+                val norm = SearchUtils.normalize(name)
+                series.add(
+                    SeriesItem(
+                        seriesId = id,
+                        name = name,
+                        coverUrl = poster,
+                        categoryId = "tmdb_tv_search",
+                        rating = ratingStr,
+                        plot = o.optString("overview", ""),
+                        releaseDate = o.optString("first_air_date", ""),
+                        creds = addonsCreds,
+                        lastModified = 10000L - i,
+                        ratingValue = vote,
+                        searchNorm = norm,
+                        searchCompact = norm.replace(" ", ""),
+                        mergedCategoryKey = "${addonsCreds.id}_tmdb_tv_search",
+                        allCategoryKeys = setOf("${addonsCreds.id}_tmdb_tv_search"),
+                        tmdbRank = i,
+                        tmdbRating = ratingStr,
+                        tmdbRatingValue = vote
+                    )
+                )
+            }
+        }
+        movies to series
+    }
 }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 
 enum class HomeTab(val label: String) {
     HOME("Inicio"),
+    SEARCH("Buscar"),
     MOVIES("Películas"),
     SERIES("Series"),
     FAVORITES("Favoritos"),
@@ -73,7 +74,11 @@ data class MainUiState(
     val trendingSeries: List<SeriesItem> = emptyList(),
     val popularActors: List<TmdbApi.TmdbActor> = emptyList(),
     val favoriteKeys: Set<String> = emptySet(),
-    val watchHistory: List<WatchHistoryItem> = emptyList()
+    val watchHistory: List<WatchHistoryItem> = emptyList(),
+    val globalSearchMovies: List<VodMovie> = emptyList(),
+    val globalSearchSeries: List<SeriesItem> = emptyList(),
+    val isSearchingGlobal: Boolean = false,
+    val searchFilter: String = "ALL"
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -81,6 +86,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
     private var filterJob: Job? = null
+    private var globalSearchJob: Job? = null
     private var loadJob: Job? = null
 
     init {
@@ -370,150 +376,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val tmdbSeriesDef = async { runCatching { TmdbApi.fetchTrendingSeriesMap() }.getOrDefault(emptyMap()) }
             val actorsDef = async { runCatching { TmdbApi.fetchPopularActors() }.getOrDefault(emptyList()) }
 
-            val vodJob = async {
-                val rawCats = activeCreds.map { async { runCatching { XtreamApi.getVodCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val rawMovies = activeCreds.map { async { runCatching { XtreamApi.getVodStreams(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val tmdbMap = tmdbMoviesDef.await()
-                val result = withContext(Dispatchers.Default) {
-                    val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
-                    val mappedMovies = rawMovies.map { m ->
-                        val mKey = keyMap[m.categoryKey] ?: m.categoryKey
-                        m.copy(mergedCategoryKey = mKey)
-                    }
-                    val groupedMovies = mappedMovies
-                        .groupBy { CategoryNormalizer.titleGroupKey(it.name) }
-                        .values
-                        .map { grp ->
-                            if (grp.size == 1) {
-                                val only = grp[0]
-                                only.copy(allCategoryKeys = setOf(only.effectiveCategoryKey))
-                            } else {
-                                val sortedGrp = grp.sortedWith(
-                                    compareBy<VodMovie> { CategoryNormalizer.isLowQuality(it.name) }
-                                        .thenBy { serverScore[it.creds.id] ?: 9999L }
-                                        .thenBy { it.iconUrl.isBlank() }
-                                )
-                                val best = sortedGrp.first()
-                                val bestIcon = sortedGrp.firstOrNull { it.iconUrl.isNotBlank() }?.iconUrl ?: best.iconUrl
-                                val bestRating = sortedGrp.maxByOrNull { it.ratingValue }?.rating ?: best.rating
-                                val bestRatingVal = sortedGrp.maxOf { it.ratingValue }
-                                val latestAdded = sortedGrp.maxOf { it.added }
-                                val catKeys = sortedGrp.map { it.effectiveCategoryKey }.toSet()
-                                best.copy(
-                                    iconUrl = bestIcon,
-                                    rating = bestRating,
-                                    ratingValue = bestRatingVal,
-                                    added = latestAdded,
-                                    allCategoryKeys = catKeys,
-                                    altSources = sortedGrp
-                                )
-                            }
-                        }
-                    val byCat = HashMap<String, MutableList<VodMovie>>()
-                    for (m in groupedMovies) {
-                        for (ck in m.allCategoryKeys) {
-                            byCat.getOrPut(ck) { ArrayList() }.add(m)
-                        }
-                    }
-                    val sec = mergedCats.mapNotNull { cat ->
-                        val list = byCat[cat.id]?.sortedByDescending { it.added }?.take(15)
-                        if (!list.isNullOrEmpty()) HomeSection(cat, list) else null
-                    }.take(12)
-                    val enrichedMovies = if (tmdbMap.isNotEmpty()) {
-                        groupedMovies.map { m ->
-                            val hit = tmdbMap[CategoryNormalizer.tmdbMatchKey(m.name)]
-                            if (hit != null) {
-                                m.copy(
-                                    tmdbRank = hit.rank,
-                                    tmdbRating = hit.rating,
-                                    tmdbRatingValue = hit.ratingValue,
-                                    iconUrl = m.iconUrl.ifBlank { hit.posterUrl }
-                                )
-                            } else m
-                        }
-                    } else groupedMovies
-                    val trendingList = enrichedMovies
-                        .filter { it.tmdbRank < Int.MAX_VALUE }
-                        .sortedBy { it.tmdbRank }
-                        .take(25)
-                    listOf(mergedCats, enrichedMovies, sec, trendingList)
-                }
-                @Suppress("UNCHECKED_CAST")
-                val cats = result[0] as List<CategoryItem>
-                @Suppress("UNCHECKED_CAST")
-                val movies = result[1] as List<VodMovie>
-                @Suppress("UNCHECKED_CAST")
-                val sections = result[2] as List<HomeSection>
-                @Suppress("UNCHECKED_CAST")
-                val trending = result[3] as List<VodMovie>
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    vodCategories = cats,
-                    vodMovies = movies,
-                    filteredVodMovies = movies,
-                    homeSections = sections,
-                    trendingMovies = trending
-                )
-            }
-            runCatching { vodJob.await() }.onFailure {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = "Error cargando películas: ${it.message}")
-            }
-
-            val seriesJob = async {
-                val rawCats = activeCreds.map { async { runCatching { XtreamApi.getSeriesCategories(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val rawSeries = activeCreds.map { async { runCatching { XtreamApi.getSeries(it) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-                val tmdbSeriesMap = tmdbSeriesDef.await()
-                val (cats, series) = withContext(Dispatchers.Default) {
-                    val (mergedCats, keyMap) = mergeAndSortCategories(rawCats)
-                    val mappedSeries = rawSeries.map { s ->
-                        val mKey = keyMap[s.categoryKey] ?: s.categoryKey
-                        s.copy(mergedCategoryKey = mKey)
-                    }
-                    val groupedSeries = mappedSeries
-                        .groupBy { CategoryNormalizer.titleGroupKey(it.name) }
-                        .values
-                        .map { grp ->
-                            if (grp.size == 1) {
-                                val only = grp[0]
-                                only.copy(allCategoryKeys = setOf(only.effectiveCategoryKey))
-                            } else {
-                                val sortedGrp = grp.sortedWith(
-                                    compareBy<SeriesItem> { serverScore[it.creds.id] ?: 9999L }
-                                        .thenBy { it.coverUrl.isBlank() }
-                                )
-                                val best = sortedGrp.first()
-                                val catKeys = sortedGrp.map { it.effectiveCategoryKey }.toSet()
-                                best.copy(
-                                    coverUrl = sortedGrp.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: best.coverUrl,
-                                    lastModified = sortedGrp.maxOf { it.lastModified },
-                                    ratingValue = sortedGrp.maxOf { it.ratingValue },
-                                    allCategoryKeys = catKeys,
-                                    altSources = sortedGrp
-                                )
-                            }
-                        }
-                    val enrichedSeries = if (tmdbSeriesMap.isNotEmpty()) {
-                        groupedSeries.map { s ->
-                            val hit = tmdbSeriesMap[CategoryNormalizer.tmdbMatchKey(s.name)]
-                            if (hit != null) {
-                                s.copy(
-                                    tmdbRank = hit.rank,
-                                    tmdbRating = hit.rating,
-                                    tmdbRatingValue = hit.ratingValue,
-                                    coverUrl = s.coverUrl.ifBlank { hit.posterUrl }
-                                )
-                            } else s
-                        }
-                    } else groupedSeries
-                    mergedCats to enrichedSeries
-                }
-                val trendingSer = series.filter { it.tmdbRank < Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(25)
+            val tmdbCatalogJob = async {
+                val (mCats, movies) = TmdbApi.fetchTmdbCatalogMovies()
+                val (sCats, series) = TmdbApi.fetchTmdbCatalogSeries()
                 val actors = actorsDef.await()
+                val trendingM = movies.filter { it.tmdbRank != Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(15)
+                val trendingS = series.filter { it.tmdbRank != Int.MAX_VALUE }.sortedBy { it.tmdbRank }.take(15)
                 _uiState.value = _uiState.value.copy(
-                    seriesCategories = cats,
+                    vodCategories = mCats,
+                    vodMovies = movies,
+                    filteredMovies = movies,
+                    trendingMovies = trendingM,
+                    homeSections = buildHomeSections(mCats, movies),
+                    seriesCategories = sCats,
                     seriesList = series,
                     filteredSeriesList = series,
-                    trendingSeries = trendingSer,
+                    trendingSeries = trendingS,
                     popularActors = actors
                 )
             }
@@ -537,7 +415,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
-                awaitAll(seriesJob, liveJob)
+                awaitAll(tmdbCatalogJob, liveJob)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -596,9 +474,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleFilter(immediate = true)
     }
 
+    fun setSearchFilter(filter: String) {
+        _uiState.value = _uiState.value.copy(searchFilter = filter)
+    }
+
     fun setSearch(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
         scheduleFilter(immediate = false)
+        if (_uiState.value.activeTab == HomeTab.SEARCH) {
+            runGlobalSearch(query)
+        }
+    }
+
+    private fun runGlobalSearch(rawQuery: String) {
+        globalSearchJob?.cancel()
+        val q = rawQuery.trim()
+        if (q.length < 2) {
+            _uiState.value = _uiState.value.copy(
+                globalSearchMovies = emptyList(),
+                globalSearchSeries = emptyList(),
+                isSearchingGlobal = false
+            )
+            return
+        }
+        val norm = SearchUtils.normalize(q)
+        val compact = norm.replace(" ", "")
+        val s = _uiState.value
+        val localMovies = s.vodMovies.filter { it.searchNorm.contains(norm) || it.searchCompact.contains(compact) }.take(30)
+        val localSeries = s.seriesList.filter { it.searchNorm.contains(norm) || it.searchCompact.contains(compact) }.take(30)
+        _uiState.value = _uiState.value.copy(
+            globalSearchMovies = localMovies,
+            globalSearchSeries = localSeries,
+            isSearchingGlobal = TmdbApi.isEnabled
+        )
+        if (!TmdbApi.isEnabled) return
+        globalSearchJob = viewModelScope.launch {
+            delay(320)
+            val (tmdbM, tmdbS) = TmdbApi.searchMulti(q)
+            val seenM = localMovies.map { it.searchNorm }.toMutableSet()
+            val mergedM = localMovies + tmdbM.filter { seenM.add(it.searchNorm) }
+            val seenS = localSeries.map { it.searchNorm }.toMutableSet()
+            val mergedS = localSeries + tmdbS.filter { seenS.add(it.searchNorm) }
+            _uiState.value = _uiState.value.copy(
+                globalSearchMovies = mergedM,
+                globalSearchSeries = mergedS,
+                isSearchingGlobal = false
+            )
+        }
     }
 
     private fun scheduleFilter(immediate: Boolean) {

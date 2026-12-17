@@ -546,6 +546,7 @@ fun LoginScreen(
 
 private fun tabIcon(tab: HomeTab): ImageVector = when (tab) {
     HomeTab.HOME -> Icons.Default.Home
+    HomeTab.SEARCH -> Icons.Default.Search
     HomeTab.MOVIES -> Icons.Default.Movie
     HomeTab.SERIES -> Icons.Default.Tv
     HomeTab.FAVORITES -> Icons.Default.Favorite
@@ -874,7 +875,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = { vm.setSearch(it) },
-                placeholder = { Text("Buscar ${state.activeTab.label.lowercase()}...") },
+                placeholder = { Text(if (state.activeTab == HomeTab.SEARCH) "Buscar películas y series..." else "Buscar ${state.activeTab.label.lowercase()}...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
@@ -913,6 +914,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
         } else {
             when (state.activeTab) {
                 HomeTab.HOME -> NetflixHomeFeed(state = state, vm = vm)
+                HomeTab.SEARCH -> UnifiedSearchScreen(state = state, vm = vm)
 
                 HomeTab.LIVE -> {
                     Column(Modifier.padding(horizontal = 14.dp)) {
@@ -1818,6 +1820,157 @@ fun PosterCard(
 }
 
 @Composable
+private fun UnifiedSearchScreen(
+    state: MainUiState,
+    vm: MainViewModel
+) {
+    val q = state.searchQuery.trim()
+    val showMovies = state.searchFilter == "ALL" || state.searchFilter == "MOVIES"
+    val showSeries = state.searchFilter == "ALL" || state.searchFilter == "SERIES"
+
+    data class SearchResultItem(
+        val key: String,
+        val title: String,
+        val imageUrl: String,
+        val rating: String,
+        val isSeries: Boolean,
+        val movie: VodMovie? = null,
+        val series: SeriesItem? = null
+    )
+
+    val combined = remember(state.globalSearchMovies, state.globalSearchSeries, state.searchFilter, q) {
+        val mItems = if (showMovies) {
+            state.globalSearchMovies.map {
+                SearchResultItem("m_${it.uniqueKey}", it.name, it.iconUrl, it.tmdbRating.ifBlank { it.rating }, false, movie = it)
+            }
+        } else emptyList()
+        val sItems = if (showSeries) {
+            state.globalSearchSeries.map {
+                SearchResultItem("s_${it.uniqueKey}", it.name, it.coverUrl, it.tmdbRating.ifBlank { it.rating }, true, series = it)
+            }
+        } else emptyList()
+        mItems + sItems
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 10.dp)
+        ) {
+            TvChip("Todo", selected = state.searchFilter == "ALL", onClick = { vm.setSearchFilter("ALL") })
+            TvChip("Películas", selected = state.searchFilter == "MOVIES", onClick = { vm.setSearchFilter("MOVIES") })
+            TvChip("Series", selected = state.searchFilter == "SERIES", onClick = { vm.setSearchFilter("SERIES") })
+        }
+
+        if (q.length < 2) {
+            Text(
+                "Escribí al menos 2 letras para buscar películas y series juntas (catálogo local + TMDB).",
+                color = Color.LightGray,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+            if (state.popularActors.isNotEmpty()) {
+                Text("Populares", color = RoseGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.trendingMovies.take(10)) { m ->
+                        TvChip(m.name, selected = false, onClick = { vm.setSearch(m.name) })
+                    }
+                }
+            }
+        } else if (state.isSearchingGlobal && combined.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFFB94AFF))
+                    Spacer(Modifier.height(10.dp))
+                    Text("Buscando películas y series...", color = Color.LightGray, fontSize = 13.sp)
+                }
+            }
+        } else if (combined.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Sin resultados para "$q".", color = Color.Gray, fontSize = 14.sp)
+            }
+        } else {
+            Text(
+                text = "${combined.size} resultados" + if (state.isSearchingGlobal) " (buscando más en TMDB...)" else "",
+                color = Color(0xFFC084FC),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 115.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(combined, key = { it.key }) { item ->
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NetflixCard)
+                            .clickable {
+                                if (item.isSeries) {
+                                    item.series?.let { vm.openSeries(it) }
+                                } else {
+                                    item.movie?.let { vm.openMovie(it) }
+                                }
+                            }
+                            .padding(bottom = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.68f)
+                                .background(Color(0xFF1A1026))
+                        ) {
+                            if (item.imageUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = item.imageUrl,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (item.isSeries) Color(0xCC8125C9) else Color(0xCCA91F38))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    if (item.isSeries) "SERIE" else "PELI",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text(
+                            text = item.title,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                        if (item.rating.isNotBlank()) {
+                            Text(
+                                text = "★ ${item.rating}",
+                                color = DoradoCalido,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MovieDetailScreen(
     movie: VodMovie,
     details: VodDetails?,
@@ -1908,9 +2061,8 @@ fun MovieDetailScreen(
                 }
             }
             val isAddonsOnlyMovie = movie.creds.cleanServer == "addons://local"
-            val xtreamSources = remember(movie, isAddonsOnlyMovie) {
-                if (isAddonsOnlyMovie) emptyList() else movie.altSources.ifEmpty { listOf(movie) }
-            }
+            // Películas y series funcionan solo por addons; Xtream queda exclusivo para TV en vivo
+            val xtreamSources = emptyList<VodMovie>()
             var showSourcesDialog by remember(movie.uniqueKey) { mutableStateOf(false) }
 
             data class PlayCandidate(val label: String, val url: String, val sourceTag: String, val score: Int)
