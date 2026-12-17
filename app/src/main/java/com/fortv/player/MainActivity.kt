@@ -1953,6 +1953,44 @@ fun MovieDetailScreen(
                 }
             }
 
+            var addonStreams by remember(movie.uniqueKey) { mutableStateOf<List<AddonStream>>(emptyList()) }
+            var loadingAddons by remember(movie.uniqueKey) { mutableStateOf(false) }
+            val imdbId = details?.imdbId.orEmpty()
+            LaunchedEffect(movie.uniqueKey, imdbId) {
+                if (imdbId.isNotBlank()) {
+                    loadingAddons = true
+                    val addons = PrefsManager(context).getAddons()
+                    addonStreams = StremioAddonClient.fetchStreams(addons, "movie", imdbId)
+                    loadingAddons = false
+                }
+            }
+            if (loadingAddons) {
+                Text("Buscando en Addon Latam / DeepFlix...", color = DoradoCalido, fontSize = 12.sp)
+            } else if (addonStreams.isNotEmpty()) {
+                Text("Addons (Latino / Directo)", color = RoseGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(addonStreams) { st ->
+                        TvChip(
+                            label = "${st.addonName} · ${st.title}",
+                            selected = false,
+                            onClick = {
+                                PlayerActivity.launch(
+                                    context,
+                                    movie.name,
+                                    st.url,
+                                    historyKey = "${movie.uniqueKey}_addon",
+                                    imageUrl = heroImage,
+                                    backdropUrl = heroImage,
+                                    logoUrl = details?.logoUrl.orEmpty(),
+                                    overview = details?.plot.orEmpty(),
+                                    mediaTypeLabel = "Película · ${st.addonName}"
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
             if (isLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = NetflixRed)
             } else if (details != null) {
@@ -1984,6 +2022,68 @@ fun SeriesDetailScreen(
     val episodesBySeason = details?.episodesBySeason.orEmpty()
     val seasons = remember(episodesBySeason) { episodesBySeason.keys.toList() }
     var selectedSeason by remember(seasons) { mutableStateOf(seasons.firstOrNull() ?: 1) }
+    var addonDialogEp by remember { mutableStateOf<EpisodeItem?>(null) }
+    var addonDialogStreams by remember { mutableStateOf<List<AddonStream>>(emptyList()) }
+    var addonDialogLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(addonDialogEp?.id) {
+        val ep = addonDialogEp ?: return@LaunchedEffect
+        val imdb = details?.imdbId.orEmpty()
+        if (imdb.isNotBlank()) {
+            addonDialogLoading = true
+            val addons = PrefsManager(context).getAddons()
+            addonDialogStreams = StremioAddonClient.fetchStreams(addons, "series", "$imdb:${ep.season}:${ep.episodeNum}")
+            addonDialogLoading = false
+        }
+    }
+
+    if (addonDialogEp != null) {
+        val ep = addonDialogEp!!
+        AlertDialog(
+            onDismissRequest = { addonDialogEp = null },
+            containerColor = NegroViolaceo,
+            titleContentColor = BlancoNieve,
+            title = { Text("Addons · T${ep.season}E${ep.episodeNum}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (addonDialogLoading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = VioletaNeon)
+                        Text("Buscando enlaces en Addons...", color = DoradoCalido, fontSize = 12.sp)
+                    } else if (addonDialogStreams.isEmpty()) {
+                        Text("No se encontraron enlaces directos en tus addons activos.", color = Color.LightGray, fontSize = 13.sp)
+                    } else {
+                        addonDialogStreams.take(8).forEach { st ->
+                            TvActionButton(
+                                text = "${st.addonName} · ${st.title}",
+                                containerColor = VioletaOscuro,
+                                contentColor = BlancoNieve,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    addonDialogEp = null
+                                    PlayerActivity.launch(
+                                        context,
+                                        "${series.name} - T${ep.season}E${ep.episodeNum}",
+                                        st.url,
+                                        historyKey = "${series.uniqueKey}_ep_${ep.id}_addon",
+                                        imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
+                                        backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
+                                        logoUrl = details?.logoUrl.orEmpty(),
+                                        overview = details?.plot ?: series.plot,
+                                        mediaTypeLabel = "Serie · ${st.addonName}"
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { addonDialogEp = null }) {
+                    Text("Cerrar", color = Color(0xFFB8A9CE))
+                }
+            }
+        )
+    }
     val heroImage = details?.backdropUrl?.takeIf { it.isNotBlank() } ?: series.coverUrl
 
     Column(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
@@ -2137,6 +2237,18 @@ fun SeriesDetailScreen(
                                     Text(ep.plot, color = Color.LightGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                            if (!details?.imdbId.isNullOrBlank()) {
+                                TvChip(
+                                    label = "Addons",
+                                    selected = false,
+                                    onClick = {
+                                        addonDialogEp = ep
+                                        addonDialogLoading = true
+                                        addonDialogStreams = emptyList()
+                                    }
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
                             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
                         }
                     }
@@ -2166,6 +2278,8 @@ fun AccountScreen(
     var manualError by remember { mutableStateOf<String?>(null) }
     var serverLatencyMap by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var checkingHealth by remember { mutableStateOf(false) }
+    var addonsList by remember { mutableStateOf(PrefsManager(ctx).getAddons()) }
+    var showAddAddonDialog by remember { mutableStateOf(false) }
 
     fun runHealthCheck() {
         if (checkingHealth || state.connectedServers.isEmpty()) return
@@ -2269,6 +2383,45 @@ fun AccountScreen(
                 }
             }
         }
+
+        Text("Addons externos (Stremio / Nuvio)", color = RoseGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        addonsList.forEachIndexed { idx, addon ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NetflixCard)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(addon.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(addon.manifestUrl, color = Color.Gray, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Switch(
+                    checked = addon.enabled,
+                    onCheckedChange = { checked ->
+                        val updated = addonsList.toMutableList().apply { set(idx, addon.copy(enabled = checked)) }
+                        addonsList = updated
+                        PrefsManager(ctx).saveAddons(updated)
+                    }
+                )
+                IconButton(onClick = {
+                    val updated = addonsList.filterIndexed { i, _ -> i != idx }
+                    addonsList = updated
+                    PrefsManager(ctx).saveAddons(updated)
+                }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Quitar addon", tint = Color(0xFFF87171))
+                }
+            }
+        }
+        TvActionButton(
+            text = "Agregar addon (manifest.json)",
+            icon = Icons.Default.Extension,
+            containerColor = Color(0xFF231636),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { showAddAddonDialog = true }
+        )
 
         TvActionButton(
             text = if (checkingHealth) "Midiendo servidores..." else "Probar salud de servidores",
@@ -2386,6 +2539,55 @@ fun AccountScreen(
                     TextButton(onClick = { manualUpdateInfo = null }) {
                         Text("Más tarde", color = Color(0xFFB8A9CE))
                     }
+                }
+            }
+        )
+    }
+
+    if (showAddAddonDialog) {
+        var addonName by remember { mutableStateOf("") }
+        var addonUrl by remember { mutableStateOf("https://") }
+        AlertDialog(
+            onDismissRequest = { showAddAddonDialog = false },
+            containerColor = NegroViolaceo,
+            title = { Text("Agregar Addon Stremio / Nuvio", color = BlancoNieve) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = addonName,
+                        onValueChange = { addonName = it },
+                        label = { Text("Nombre (ej: LAT-ADD o TorBox)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = addonUrl,
+                        onValueChange = { addonUrl = it },
+                        label = { Text("URL manifest.json") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TvActionButton(
+                    text = "Guardar",
+                    containerColor = VioletaPrincipal,
+                    onClick = {
+                        val cleanUrl = addonUrl.trim()
+                        if (cleanUrl.startsWith("http")) {
+                            val normalized = StremioAddonClient.normalizeManifestUrl(cleanUrl)
+                            val updated = addonsList + AddonSource(addonName.trim().ifBlank { "Addon" }, normalized, true)
+                            addonsList = updated
+                            PrefsManager(ctx).saveAddons(updated)
+                            showAddAddonDialog = false
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddAddonDialog = false }) {
+                    Text("Cancelar", color = Color(0xFFB8A9CE))
                 }
             }
         )

@@ -108,6 +108,42 @@ class PrefsManager(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    fun getAddons(): List<AddonSource> {
+        val raw = prefs.getString("stremio_addons_json", null)
+        if (!raw.isNullOrBlank()) {
+            return runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val name = o.optString("name", "")
+                        val url = o.optString("url", "")
+                        val enabled = o.optBoolean("enabled", true)
+                        if (url.isNotBlank()) add(AddonSource(name.ifBlank { "Addon" }, url, enabled))
+                    }
+                }
+            }.getOrDefault(defaultAddons())
+        }
+        return defaultAddons()
+    }
+
+    fun saveAddons(addons: List<AddonSource>) {
+        val arr = JSONArray()
+        addons.forEach { a ->
+            val o = JSONObject()
+            o.put("name", a.name)
+            o.put("url", a.manifestUrl)
+            o.put("enabled", a.enabled)
+            arr.put(o)
+        }
+        prefs.edit().putString("stremio_addons_json", arr.toString()).apply()
+    }
+
+    private fun defaultAddons(): List<AddonSource> = listOf(
+        AddonSource("Addon Latam", "https://addonlatam.duckdns.org/manifest.json", true),
+        AddonSource("DeepFlix", "https://mg.homelabx.qzz.io/manifest.json", true)
+    )
+
     fun clear() {
         prefs.edit().clear().apply()
     }

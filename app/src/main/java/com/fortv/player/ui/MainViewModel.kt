@@ -636,7 +636,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         backdropUrl = tmdb.backdropUrl.ifBlank { iptv.backdropUrl },
                         logoUrl = tmdb.logoUrl,
                         trailerUrl = tmdb.trailerUrl,
-                        tmdbRating = tmdb.rating
+                        tmdbRating = tmdb.rating,
+                        imdbId = tmdb.imdbId
                     )
                 } else iptv
                 _uiState.value = _uiState.value.copy(
@@ -676,7 +677,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         cast = tmdb.cast.ifBlank { iptv.cast },
                         logoUrl = tmdb.logoUrl,
                         trailerUrl = tmdb.trailerUrl,
-                        tmdbRating = tmdb.rating
+                        tmdbRating = tmdb.rating,
+                        imdbId = tmdb.imdbId
                     )
                 } else iptv
                 _uiState.value = _uiState.value.copy(

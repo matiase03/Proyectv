@@ -22,7 +22,8 @@ data class TmdbEnrichment(
     val cast: String = "",
     val director: String = "",
     val trailerUrl: String = "",
-    val runtime: String = ""
+    val runtime: String = "",
+    val imdbId: String = ""
 )
 
 object TmdbApi {
@@ -98,7 +99,7 @@ object TmdbApi {
         val id = first.optInt("id", 0)
         if (id <= 0) return@withContext null
 
-        val detail = fetchTmdbJson("/movie/$id?language=es-MX&append_to_response=credits,videos,images&include_image_language=es,en,null")
+        val detail = fetchTmdbJson("/movie/$id?language=es-MX&append_to_response=credits,videos,images,external_ids&include_image_language=es,en,null")
             ?: first
         val enriched = parseEnrichment(detail, isMovie = true)
         cache[cacheKey] = enriched
@@ -129,7 +130,7 @@ object TmdbApi {
         val id = first.optInt("id", 0)
         if (id <= 0) return@withContext null
 
-        val detail = fetchTmdbJson("/tv/$id?language=es-MX&append_to_response=credits,videos,images&include_image_language=es,en,null")
+        val detail = fetchTmdbJson("/tv/$id?language=es-MX&append_to_response=credits,videos,images,external_ids&include_image_language=es,en,null")
             ?: first
         val enriched = parseEnrichment(detail, isMovie = false)
         cache[cacheKey] = enriched
@@ -215,7 +216,10 @@ object TmdbApi {
             cast = cast,
             director = director,
             trailerUrl = trailerUrl,
-            runtime = runtime
+            runtime = runtime,
+            imdbId = obj.optString("imdb_id", "").ifBlank {
+                obj.optJSONObject("external_ids")?.optString("imdb_id", "").orEmpty()
+            }.takeIf { it.startsWith("tt") }.orEmpty()
         )
     }
 

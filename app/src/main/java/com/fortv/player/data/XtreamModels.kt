@@ -93,7 +93,8 @@ data class VodDetails(
     val backdropUrl: String = "",
     val logoUrl: String = "",
     val trailerUrl: String = "",
-    val tmdbRating: String = ""
+    val tmdbRating: String = "",
+    val imdbId: String = ""
 )
 
 data class SeriesItem(
@@ -130,6 +131,7 @@ data class SeriesDetails(
     val logoUrl: String = "",
     val trailerUrl: String = "",
     val tmdbRating: String = "",
+    val imdbId: String = "",
     val episodesBySeason: Map<Int, List<EpisodeItem>> = emptyMap()
 )
 
