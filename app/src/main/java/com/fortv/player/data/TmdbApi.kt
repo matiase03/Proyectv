@@ -353,7 +353,7 @@ object TmdbApi {
                 if (existing != null) {
                     byId[id] = existing.copy(allCategoryKeys = existing.allCategoryKeys + catKey)
                 } else {
-                    val norm = CategoryNormalizer.searchNorm(title)
+                    val norm = CategoryNormalizer.normalize(title)
                     byId[id] = VodMovie(
                         streamId = id,
                         name = title,
@@ -408,7 +408,7 @@ object TmdbApi {
                 if (existing != null) {
                     byId[id] = existing.copy(allCategoryKeys = existing.allCategoryKeys + catKey)
                 } else {
-                    val norm = CategoryNormalizer.searchNorm(name)
+                    val norm = CategoryNormalizer.normalize(name)
                     byId[id] = SeriesItem(
                         seriesId = id,
                         name = name,
