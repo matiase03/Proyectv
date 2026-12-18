@@ -2117,7 +2117,11 @@ fun MovieDetailScreen(
                             backdropUrl = heroImage,
                             logoUrl = details?.logoUrl.orEmpty(),
                             overview = details?.plot.orEmpty(),
-                            mediaTypeLabel = "Película · ${best.sourceTag}"
+                            mediaTypeLabel = "Película · ${best.sourceTag}",
+                            qualityLabels = allCandidates.map { it.label },
+                            qualityUrls = allCandidates.map { it.url },
+                            imdbId = imdbId,
+                            contentType = "movie"
                         )
                     }
                 )

@@ -1,0 +1,72 @@
+package com.fortv.player.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONObject
+
+data class ExternalSubtitle(
+    val id: String,
+    val label: String,
+    val langCode: String,
+    val url: String
+)
+
+object StremioSubtitlesClient {
+    private const val BASE_URL = "https://opensubtitles-v3.strem.io"
+
+    private fun mapLang(raw: String): Pair<String, Int> {
+        val code = raw.trim().lowercase()
+        return when (code) {
+            "spa", "es", "es-419", "es-mx", "es-ar" -> "Español" to 0
+            "es-es" -> "Español (España)" to 1
+            "eng", "en" -> "Inglés" to 2
+            "por", "pt", "pob", "pt-br" -> "Portugués" to 3
+            "fre", "fra", "fr" -> "Francés" to 4
+            "ita", "it" -> "Italiano" to 5
+            "ger", "deu", "de" -> "Alemán" to 6
+            else -> code.uppercase().ifBlank { "Otro" } to 9
+        }
+    }
+
+    suspend fun fetchSubtitles(type: String, imdbId: String): List<ExternalSubtitle> = withContext(Dispatchers.IO) {
+        val cleanId = imdbId.trim()
+        if (cleanId.isBlank() || !cleanId.startsWith("tt")) return@withContext emptyList()
+        val mediaType = if (type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)) "series" else "movie"
+        val url = "$BASE_URL/subtitles/$mediaType/$cleanId.json"
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "SabriPlayer/2.0")
+                .build()
+            XtreamApi.httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+                val arr = JSONObject(body).optJSONArray("subtitles") ?: return@use emptyList()
+                val byLangCount = mutableMapOf<String, Int>()
+                val scored = mutableListOf<Pair<Int, ExternalSubtitle>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val subUrl = o.optString("url", "").trim()
+                    if (!subUrl.startsWith("http")) continue
+                    val rawLang = o.optString("lang", "").trim()
+                    val (langName, priority) = mapLang(rawLang)
+                    val count = byLangCount.getOrDefault(langName, 0)
+                    if (count >= 2) continue
+                    byLangCount[langName] = count + 1
+                    val suffix = if (count == 0) "" else " #${count + 1}"
+                    val sub = ExternalSubtitle(
+                        id = o.optString("id", "$rawLang-$i"),
+                        label = "$langName$suffix",
+                        langCode = rawLang.ifBlank { "und" },
+                        url = subUrl
+                    )
+                    scored.add(priority to sub)
+                    if (scored.size >= 14) break
+                }
+                scored.sortedBy { it.first }.map { it.second }
+            }
+        }.getOrDefault(emptyList())
+    }
+}

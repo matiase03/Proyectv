@@ -26,6 +26,17 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.ui.AspectRatioFrameLayout
+import com.fortv.player.data.ExternalSubtitle
+import com.fortv.player.data.StremioSubtitlesClient
+import android.widget.ScrollView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -73,6 +84,19 @@ class PlayerActivity : ComponentActivity() {
     private var overviewText: String = ""
     private var mediaTypeLabel: String = "Película"
     private var startPositionMs: Long = 0L
+    private var qualityLabels: List<String> = emptyList()
+    private var qualityUrls: List<String> = emptyList()
+    private var activeQualityIndex: Int = 0
+    private var imdbId: String = ""
+    private var contentType: String = "movie"
+    private var externalSubs: List<ExternalSubtitle> = emptyList()
+    private var activeExternalSub: ExternalSubtitle? = null
+    private var playbackSpeed: Float = 1.0f
+    private var resizeModeIdx: Int = 0
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var qualityBtn: Button
+    private lateinit var scaleBtn: Button
+    private lateinit var speedBtn: Button
     private var hasRenderedFirstFrame = false
     private var fallbackIndex = 0
     private var useOkHttp = true
@@ -115,6 +139,10 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_OVERVIEW = "extra_overview"
         private const val EXTRA_MEDIA_TYPE = "extra_media_type"
         private const val EXTRA_START_POS = "extra_start_pos"
+        private const val EXTRA_QUALITY_LABELS = "extra_quality_labels"
+        private const val EXTRA_QUALITY_URLS = "extra_quality_urls"
+        private const val EXTRA_IMDB_ID = "extra_imdb_id"
+        private const val EXTRA_CONTENT_TYPE = "extra_content_type"
 
         @Volatile
         private var lastPrewarmedUrl: String = ""
@@ -151,7 +179,11 @@ class PlayerActivity : ComponentActivity() {
             logoUrl: String = "",
             overview: String = "",
             mediaTypeLabel: String = "Película",
-            startPositionMs: Long = 0L
+            startPositionMs: Long = 0L,
+            qualityLabels: List<String> = emptyList(),
+            qualityUrls: List<String> = emptyList(),
+            imdbId: String = "",
+            contentType: String = "movie"
         ) {
             val allFallbacks = ArrayList<String>()
             if (!fallbackUrl.isNullOrBlank()) allFallbacks.add(fallbackUrl)
@@ -169,6 +201,10 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_OVERVIEW, overview)
                 putExtra(EXTRA_MEDIA_TYPE, mediaTypeLabel)
                 putExtra(EXTRA_START_POS, startPositionMs)
+                putStringArrayListExtra(EXTRA_QUALITY_LABELS, ArrayList(qualityLabels))
+                putStringArrayListExtra(EXTRA_QUALITY_URLS, ArrayList(qualityUrls))
+                putExtra(EXTRA_IMDB_ID, imdbId)
+                putExtra(EXTRA_CONTENT_TYPE, contentType)
             }
             context.startActivity(intent)
         }
@@ -197,10 +233,27 @@ class PlayerActivity : ComponentActivity() {
         overviewText = intent.getStringExtra(EXTRA_OVERVIEW) ?: ""
         mediaTypeLabel = intent.getStringExtra(EXTRA_MEDIA_TYPE) ?: "Película"
         startPositionMs = intent.getLongExtra(EXTRA_START_POS, 0L)
+        qualityLabels = intent.getStringArrayListExtra(EXTRA_QUALITY_LABELS) ?: emptyList()
+        qualityUrls = intent.getStringArrayListExtra(EXTRA_QUALITY_URLS) ?: emptyList()
+        activeQualityIndex = qualityUrls.indexOf(primaryUrl).coerceAtLeast(0)
+        imdbId = intent.getStringExtra(EXTRA_IMDB_ID) ?: ""
+        contentType = intent.getStringExtra(EXTRA_CONTENT_TYPE) ?: "movie"
 
         setContentView(createContentView())
         titleText.text = historyTitle
         nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+
+        if (imdbId.startsWith("tt")) {
+            uiScope.launch {
+                externalSubs = StremioSubtitlesClient.fetchSubtitles(contentType, imdbId)
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                showExitDialog()
+            }
+        })
 
         initPlayer(primaryUrl)
     }
@@ -361,13 +414,324 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
-        AlertDialog.Builder(this)
-            .setTitle("Audio y Subtítulos")
-            .setItems(labels.toTypedArray()) { _, which ->
-                actions.getOrNull(which)?.invoke()
+        val audioItems = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+        val subItems = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+
+        var aIdx = 1
+        for (g in groups) {
+            if (g.type == C.TRACK_TYPE_AUDIO) {
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    val display = formatTrackDisplayName(f, isAudio = true, index = aIdx++)
+                    val selected = g.isTrackSelected(i)
+                    audioItems.add(Triple(display, selected) {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters
+                            .buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                    })
+                }
             }
-            .setNegativeButton("Cerrar", null)
-            .show()
+        }
+
+        val noSubSelected = subDisabled && activeExternalSub == null
+        subItems.add(Triple("Desactivados", noSubSelected) {
+            val pos = exo.currentPosition
+            if (activeExternalSub != null) {
+                activeExternalSub = null
+                startPositionMs = pos
+                releasePlayer()
+                initPlayer(primaryUrl)
+            } else {
+                exo.trackSelectionParameters = exo.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+            }
+        })
+
+        var sIdx = 1
+        for (g in groups) {
+            if (g.type == C.TRACK_TYPE_TEXT) {
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    val display = formatTrackDisplayName(f, isAudio = false, index = sIdx++)
+                    val selected = !subDisabled && activeExternalSub == null && g.isTrackSelected(i)
+                    subItems.add(Triple(display, selected) {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                    })
+                }
+            }
+        }
+
+        externalSubs.forEach { ext ->
+            val selected = activeExternalSub?.id == ext.id
+            subItems.add(Triple("${ext.label} (Online)", selected) {
+                activeExternalSub = ext
+                startPositionMs = exo.currentPosition
+                releasePlayer()
+                initPlayer(primaryUrl)
+            })
+        }
+
+        val dialog = AlertDialog.Builder(this).create()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0xF5160D20.toInt())
+                setStroke(dp(1), 0x88B94AFF.toInt())
+            }
+        }
+
+        val header = TextView(this).apply {
+            text = "Audio y Subtítulos"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(12))
+        }
+        container.addView(header)
+
+        val cols = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        fun buildColumn(title: String, items: List<Triple<String, Boolean, () -> Unit>>, isEmptyHint: String): LinearLayout {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+            col.addView(TextView(this).apply {
+                text = title
+                setTextColor(0xFFC084FC.toInt())
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6), 0, 0, dp(8))
+            })
+            val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (items.isEmpty()) {
+                listBox.addView(TextView(this).apply {
+                    text = isEmptyHint
+                    setTextColor(0xFF9CA3AF.toInt())
+                    textSize = 12f
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                })
+            } else {
+                items.forEach { (label, sel, act) ->
+                    val itemBtn = TextView(this).apply {
+                        text = if (sel) "✓  $label" else label
+                        setTextColor(if (sel) Color.WHITE else 0xFFD1D5DB.toInt())
+                        textSize = 13f
+                        isFocusable = true
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6) }
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(if (sel) 0xFF35105B.toInt() else 0xFF231636.toInt())
+                            if (sel) setStroke(dp(1), 0xFFB94AFF.toInt())
+                        }
+                        setOnClickListener {
+                            act()
+                            dialog.dismiss()
+                        }
+                    }
+                    listBox.addView(itemBtn)
+                }
+            }
+            val scroll = ScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(220)
+                )
+                addView(listBox)
+            }
+            col.addView(scroll)
+            return col
+        }
+
+        cols.addView(buildColumn("AUDIO", audioItems, "Única pista disponible"))
+        cols.addView(buildColumn("SUBTÍTULOS", subItems, "Sin subtítulos disponibles"))
+        container.addView(cols)
+
+        val closeBtn = Button(this).apply {
+            text = "Cerrar"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF35105B.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.END
+                topMargin = dp(10)
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+        container.addView(closeBtn)
+
+        dialog.setView(container)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+    }
+
+    private fun showQualityDialog() {
+        val exo = player ?: return
+        if (qualityUrls.isEmpty()) return
+        val dialog = AlertDialog.Builder(this).create()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0xF5160D20.toInt())
+                setStroke(dp(1), 0x88B94AFF.toInt())
+            }
+        }
+        container.addView(TextView(this).apply {
+            text = "Calidad y fuente (${qualityUrls.size})"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(10))
+        })
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        qualityUrls.forEachIndexed { idx, qUrl ->
+            val label = qualityLabels.getOrElse(idx) { "Opción #${idx + 1}" }
+            val sel = idx == activeQualityIndex
+            listBox.addView(TextView(this).apply {
+                text = if (sel) "★  $label" else label
+                setTextColor(if (sel) Color.WHITE else 0xFFD1D5DB.toInt())
+                textSize = 13f
+                isFocusable = true
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (sel) 0xFF35105B.toInt() else 0xFF231636.toInt())
+                    if (sel) setStroke(dp(1), 0xFFB94AFF.toInt())
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    if (idx != activeQualityIndex) {
+                        activeQualityIndex = idx
+                        primaryUrl = qUrl
+                        startPositionMs = exo.currentPosition
+                        fallbackIndex = 0
+                        hasRenderedFirstFrame = false
+                        introStatusText.text = "Cambiando calidad..."
+                        introOverlay.alpha = 1f
+                        introOverlay.visibility = View.VISIBLE
+                        releasePlayer()
+                        initPlayer(primaryUrl)
+                    }
+                }
+            })
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(250)
+            )
+            addView(listBox)
+        }
+        container.addView(scroll)
+        container.addView(Button(this).apply {
+            text = "Cerrar"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF35105B.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.END
+                topMargin = dp(8)
+            }
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.setView(container)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+    }
+
+    private fun showExitDialog() {
+        val exo = player
+        if (exo == null) {
+            finish()
+            return
+        }
+        saveCurrentProgress()
+        val dialog = AlertDialog.Builder(this).create()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(18), dp(22), dp(16))
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0xF5160D20.toInt())
+                setStroke(dp(1), 0x88B94AFF.toInt())
+            }
+        }
+        container.addView(TextView(this).apply {
+            text = "¿Lo dejamos aquí?"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        container.addView(TextView(this).apply {
+            text = "Tu progreso quedará guardado."
+            setTextColor(0xFFCBD5E1.toInt())
+            textSize = 13f
+            setPadding(0, dp(4), 0, dp(14))
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun mkBtn(txt: String, bg: Int, fg: Int, onClick: () -> Unit): Button = Button(this).apply {
+            text = txt
+            textSize = 12f
+            isAllCaps = false
+            isFocusable = true
+            setTextColor(fg)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(bg)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                onClick()
+            }
+        }
+        row.addView(mkBtn("Seguir viendo", Color.WHITE, 0xFF09070D.toInt()) {})
+        row.addView(mkBtn("Reiniciar", 0xFF231636.toInt(), Color.WHITE) {
+            exo.seekTo(0L)
+            exo.playWhenReady = true
+        })
+        row.addView(mkBtn("Salir", 0xFFA91F38.toInt(), Color.WHITE) { finish() })
+        container.addView(row)
+        dialog.setView(container)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
     }
 
     @OptIn(UnstableApi::class)
@@ -667,7 +1031,7 @@ class PlayerActivity : ComponentActivity() {
         btnRow.addView(Button(this).apply {
             text = "Volver"
             isFocusable = true
-            setOnClickListener { finish() }
+            setOnClickListener { showExitDialog() }
         })
         errorBox.addView(btnRow)
         root.addView(errorBox)
@@ -747,6 +1111,54 @@ class PlayerActivity : ComponentActivity() {
                 marginStart = dp(8)
                 marginEnd = dp(8)
             }
+            fun makePill(label: String, onTap: () -> Unit): Button = Button(this).apply {
+                text = label
+                textSize = 11f
+                isAllCaps = false
+                isFocusable = true
+                setTextColor(0xFFF5F1FA.toInt())
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                minHeight = 0
+                minimumHeight = 0
+                minWidth = 0
+                minimumWidth = 0
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(16).toFloat()
+                    setColor(0xB3160D20.toInt())
+                    setStroke(dp(1), 0x88B94AFF.toInt())
+                }
+                setOnClickListener {
+                    playerView.showController()
+                    onTap()
+                }
+            }
+            qualityBtn = makePill("Calidad") { showQualityDialog() }
+            if (qualityUrls.size <= 1) qualityBtn.visibility = View.GONE
+            scaleBtn = makePill("Ajustar") {
+                val modes = listOf(
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT to "Ajustar",
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom",
+                    AspectRatioFrameLayout.RESIZE_MODE_FILL to "Estirar"
+                )
+                resizeModeIdx = (resizeModeIdx + 1) % modes.size
+                playerView.resizeMode = modes[resizeModeIdx].first
+                scaleBtn.text = modes[resizeModeIdx].second
+            }
+            speedBtn = makePill("1x") {
+                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                val nextIdx = (speeds.indexOfFirst { it == playbackSpeed } + 1) % speeds.size
+                playbackSpeed = speeds[nextIdx]
+                player?.playbackParameters = PlaybackParameters(playbackSpeed)
+                speedBtn.text = if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"
+            }
+            basicControls.addView(speedBtn, 0)
+            basicControls.addView(scaleBtn, 0)
+            basicControls.addView(qualityBtn, 0)
             basicControls.addView(trackBtn, 0)
         } else {
             val bar = LinearLayout(this).apply {
@@ -895,7 +1307,24 @@ class PlayerActivity : ComponentActivity() {
 
         player = exo
         playerView.player = exo
-        exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(url))
+        activeExternalSub?.let { ext ->
+            val mime = when {
+                ext.url.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            val subCfg = MediaItem.SubtitleConfiguration.Builder(Uri.parse(ext.url))
+                .setMimeType(mime)
+                .setLanguage(ext.langCode)
+                .setLabel(ext.label)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            mediaBuilder.setSubtitleConfigurations(listOf(subCfg))
+        }
+        exo.setMediaItem(mediaBuilder.build())
+        if (playbackSpeed != 1.0f) {
+            exo.playbackParameters = PlaybackParameters(playbackSpeed)
+        }
         if (startPositionMs > 2_000L) {
             exo.seekTo(startPositionMs)
         }
@@ -938,6 +1367,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        uiScope.cancel()
         super.onDestroy()
         releasePlayer()
     }
