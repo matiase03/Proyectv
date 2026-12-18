@@ -40,6 +40,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -131,15 +132,16 @@ private fun TvActionButton(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
-            .scale(if (focused) 1.04f else 1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) containerColor.copy(alpha = 0.9f) else containerColor)
+            .scale(if (focused) 1.06f else 1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (focused) containerColor.copy(alpha = 0.98f) else containerColor)
             .border(
-                width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) VioletaNeon else Color(0x55B94AFF),
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) DoradoCalido else Color(0x55B94AFF),
                 shape = RoundedCornerShape(10.dp)
             )
             .onFocusChanged { focused = it.isFocused }
+            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -168,15 +170,16 @@ private fun TvChip(
     }
     Box(
         modifier = Modifier
-            .scale(if (focused) 1.05f else 1f)
+            .scale(if (focused) 1.07f else 1f)
             .clip(RoundedCornerShape(20.dp))
             .background(bg)
             .border(
-                width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) Color.White else Color(0x33FFFFFF),
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) DoradoCalido else Color(0x44FFFFFF),
                 shape = RoundedCornerShape(20.dp)
             )
             .onFocusChanged { focused = it.isFocused }
+            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -2063,7 +2066,7 @@ fun MovieDetailScreen(
             val isAddonsOnlyMovie = movie.creds.cleanServer == "addons://local"
             var xtreamSources by remember(movie.uniqueKey) { mutableStateOf<List<VodMovie>>(emptyList()) }
             LaunchedEffect(movie.uniqueKey, movie.name) {
-                val servers = PrefsManager(context).getServers()
+                val servers = PrefsManager(context).getSavedServersForLookup()
                 if (servers.isNotEmpty()) {
                     xtreamSources = com.fortv.player.data.XtreamVodLookup.findMatches(servers, movie.name)
                 }
@@ -2074,7 +2077,7 @@ fun MovieDetailScreen(
             val allCandidates = remember(addonStreams, xtreamSources) {
                 val addonCands = addonStreams.map { st ->
                     val s = StremioAddonClient.scoreStream(st)
-                    val cleanInfo = st.title.ifBlank { st.info }.replace("\n", " ").trim()
+                    val cleanInfo = "${st.title} — ${st.info}".replace("\n", " ").replace(" · ", " ").trim().take(85)
                     PlayCandidate(
                         label = "${st.addonName} · $cleanInfo",
                         url = st.url,

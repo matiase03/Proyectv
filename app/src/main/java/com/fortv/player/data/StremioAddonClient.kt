@@ -64,32 +64,38 @@ object StremioAddonClient {
         }.let { rankStreams(it) }
     }
 
-    private val latinoRegex = Regex("\\b(latino|lat|es-419|mx|dual|multi)\\b", RegexOption.IGNORE_CASE)
-    private val spanishRegex = Regex("\\b(castellano|español|espanol|spanish|es-es)\\b", RegexOption.IGNORE_CASE)
+    private val latinoRegex = Regex("\\b(latino|latinoamericano|lat|es-419|mx|ar|arg)\\b", RegexOption.IGNORE_CASE)
+    private val spanishRegex = Regex("\\b(castellano|español|espanol|spanish|es-es|spa|esp|cast)\\b", RegexOption.IGNORE_CASE)
+    private val uncachedRegex = Regex("(\\[tb\\s*download\\]|uncached|not\\s*cached|⏳|\\bdownload\\b)", RegexOption.IGNORE_CASE)
     private val dvOrAv1Regex = Regex("\\b(dv|dovi|av1|dolby\\s*vision)\\b|hdr10\\+", RegexOption.IGNORE_CASE)
     private val heavy4kRegex = Regex("\\b(hevc|x265|h265|h\\.265|10bit|remux)\\b", RegexOption.IGNORE_CASE)
     private val h264Regex = Regex("\\b(x264|h264|h\\.264|avc)\\b", RegexOption.IGNORE_CASE)
     private val camRegex = Regex("\\b(cam|camrip|hdts|ts|tc|telesync)\\b", RegexOption.IGNORE_CASE)
 
     fun scoreStream(st: AddonStream): Int {
-        val blob = "${st.addonName} ${st.title} ${st.info} ${st.url}"
+        val blob = "${st.addonName} ${st.title} ${st.info}"
         val low = blob.lowercase()
         var score = 0
 
-        val hasLatino = latinoRegex.containsMatchIn(low) || "🇲🇽" in blob || "🇦🇷" in blob || "latin" in low
-        val hasSpanish = spanishRegex.containsMatchIn(low) || "🇪🇸" in blob
+        val addonLow = st.addonName.lowercase()
+        val isUncached = uncachedRegex.containsMatchIn(low)
+        val isCached = !isUncached && ("⚡" in blob || "instant" in low || "cached" in low || "tb+" in low || "[tb]" in low || "latinobrid" in addonLow || "addon latam" in addonLow || "deepflix" in addonLow)
+        if (isUncached) score -= 700
+        else if (isCached) score += 320
+
+        val hasLatinoFlag = "🇲🇽" in blob || "🇦🇷" in blob || "🇨🇴" in blob || "🇨🇱" in blob || "🇵🇪" in blob || "🇻🇪" in blob || "🇺🇾" in blob
+        val hasSpainFlag = "🇪🇸" in blob
+        val hasLatino = latinoRegex.containsMatchIn(low) || hasLatinoFlag || "latin" in low || ("latinobrid" in addonLow) || ("addon latam" in addonLow)
+        val hasSpanish = spanishRegex.containsMatchIn(low) || hasSpainFlag
         when {
-            hasLatino -> score += 500
-            hasSpanish -> score += 260
-            "english" in low || "inglés" in low || "ingles" in low -> score -= 80
+            hasLatino -> score += 600
+            hasSpanish -> score += 380
+            "english" in low || "inglés" in low || "ingles" in low || "🇬🇧" in blob || "🇺🇸" in blob -> score -= 120
         }
 
-        val addonLow = st.addonName.lowercase()
-        if ("⚡" in blob || "instant" in low || "cached" in low || "tb+" in low || "[tb]" in low || "torbox" in low) {
-            score += 220
-        }
-        if ("latinobrid" in addonLow || "torrentio" in addonLow) score += 140
-        else if ("addon latam" in addonLow || "deepflix" in addonLow) score += 70
+        if ("latinobrid" in addonLow) score += 160
+        else if ("torrentio" in addonLow && !isUncached) score += 120
+        else if ("addon latam" in addonLow || "deepflix" in addonLow) score += 80
 
         val is4k = "4k" in low || "2160p" in low
         when {
@@ -100,7 +106,7 @@ object StremioAddonClient {
         if (dvOrAv1Regex.containsMatchIn(low)) score -= 280
         if (is4k && heavy4kRegex.containsMatchIn(low)) score -= 140
         if (h264Regex.containsMatchIn(low) || ".mp4" in low) score += 60
-        if (camRegex.containsMatchIn(low)) score -= 300
+        if (camRegex.containsMatchIn(low)) score -= 350
 
         return score
     }
@@ -124,7 +130,7 @@ object StremioAddonClient {
                 if (body.isBlank()) return@use emptyList()
                 val streams = JSONObject(body).optJSONArray("streams") ?: return@use emptyList()
                 buildList {
-                    for (i in 0 until minOf(streams.length(), 12)) {
+                    for (i in 0 until minOf(streams.length(), 20)) {
                         val s = streams.optJSONObject(i) ?: continue
                         val streamUrl = s.optString("url", "").trim()
                         if (!streamUrl.startsWith("http://", ignoreCase = true) &&
@@ -134,7 +140,7 @@ object StremioAddonClient {
                         val namePart = s.optString("name", "").replace("\n", " ").trim()
                         val titlePart = s.optString("title", s.optString("description", "")).replace("\n", " · ").trim()
                         val displayTitle = namePart.ifBlank { addon.name }.take(40)
-                        val infoText = titlePart.ifBlank { "Directo" }.take(90)
+                        val infoText = titlePart.ifBlank { "Directo" }.take(240)
                         add(
                             AddonStream(
                                 addonName = addon.name,

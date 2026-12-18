@@ -94,10 +94,17 @@ object XtreamVodLookup {
             val targetKey = CategoryNormalizer.titleGroupKey(title)
             val targetNorm = SearchUtils.normalize(title)
             if (targetKey.isBlank() && targetNorm.length < 3) return@withContext emptyList()
+            val tokens = targetNorm.split(" ").filter { it.length >= 3 }.toSet()
             val matches = index.filter { m ->
                 val mk = CategoryNormalizer.titleGroupKey(m.name)
-                (targetKey.isNotBlank() && mk == targetKey) ||
-                    (targetNorm.length >= 4 && m.searchNorm == targetNorm)
+                val exact = (targetKey.isNotBlank() && mk == targetKey) ||
+                    (targetNorm.length >= 4 && (m.searchNorm == targetNorm || m.searchNorm.contains(targetNorm) || targetNorm.contains(m.searchNorm)))
+                val fuzzy = if (!exact && tokens.size >= 2) {
+                    val mTokens = m.searchNorm.split(" ").filter { it.length >= 3 }.toSet()
+                    val overlap = tokens.intersect(mTokens).size
+                    overlap == tokens.size || (tokens.size >= 3 && overlap >= tokens.size - 1)
+                } else false
+                exact || fuzzy
             }
             matches.distinctBy { "${it.creds.id}_${it.extension}" }.take(4)
         }

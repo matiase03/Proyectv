@@ -62,6 +62,35 @@ class PrefsManager(context: Context) {
         prefs.edit().putBoolean("logged_out_explicit", loggedOut).apply()
     }
 
+    fun getSavedServersForLookup(): List<XtreamCredentials> {
+        val raw = prefs.getString("servers_json", null)
+        if (!raw.isNullOrBlank()) {
+            val list = runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val server = o.optString("server", "")
+                        val user = o.optString("user", "")
+                        val pass = o.optString("pass", "")
+                        if (server.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) {
+                            add(XtreamCredentials(server, user, pass))
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (list.isNotEmpty()) return list
+        }
+        val ds = BuildConfig.DEFAULT_SERVER.trim()
+        val du = BuildConfig.DEFAULT_USER.trim()
+        val dp = BuildConfig.DEFAULT_PASS
+        return if (ds.isNotBlank() && du.isNotBlank() && dp.isNotBlank()) {
+            listOf(XtreamCredentials(ds, du, dp))
+        } else {
+            emptyList()
+        }
+    }
+
     fun clearServersOnly() {
         prefs.edit()
             .putString("servers_json", "[]")

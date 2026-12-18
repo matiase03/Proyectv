@@ -216,6 +216,33 @@ class PlayerActivity : ComponentActivity() {
         resources.displayMetrics
     ).toInt()
 
+    private fun focusDrawable(
+        normalBg: Int,
+        normalStroke: Int,
+        focusedBg: Int = 0xFF4C1D95.toInt(),
+        focusedStroke: Int = 0xFFE6BD70.toInt(),
+        radiusDp: Int = 12
+    ): android.graphics.drawable.StateListDrawable {
+        val r = dp(radiusDp).toFloat()
+        val focused = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(focusedBg)
+            setStroke(dp(3), focusedStroke)
+        }
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(normalBg)
+            setStroke(dp(1), normalStroke)
+        }
+        return android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -539,11 +566,11 @@ class PlayerActivity : ComponentActivity() {
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply { bottomMargin = dp(6) }
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(10).toFloat()
-                            setColor(if (sel) 0xFF35105B.toInt() else 0xFF231636.toInt())
-                            if (sel) setStroke(dp(1), 0xFFB94AFF.toInt())
-                        }
+                        background = focusDrawable(
+                            normalBg = if (sel) 0xFF35105B.toInt() else 0xFF231636.toInt(),
+                            normalStroke = if (sel) 0xFFB94AFF.toInt() else 0x33FFFFFF,
+                            radiusDp = 10
+                        )
                         setOnClickListener {
                             act()
                             dialog.dismiss()
@@ -586,6 +613,7 @@ class PlayerActivity : ComponentActivity() {
         dialog.setView(container)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
+        container.post { container.requestFocus(View.FOCUS_DOWN) }
     }
 
     private fun showQualityDialog() {
@@ -622,11 +650,11 @@ class PlayerActivity : ComponentActivity() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(6) }
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(if (sel) 0xFF35105B.toInt() else 0xFF231636.toInt())
-                    if (sel) setStroke(dp(1), 0xFFB94AFF.toInt())
-                }
+                background = focusDrawable(
+                    normalBg = if (sel) 0xFF35105B.toInt() else 0xFF231636.toInt(),
+                    normalStroke = if (sel) 0xFFB94AFF.toInt() else 0x33FFFFFF,
+                    radiusDp = 10
+                )
                 setOnClickListener {
                     dialog.dismiss()
                     if (idx != activeQualityIndex) {
@@ -669,6 +697,7 @@ class PlayerActivity : ComponentActivity() {
         dialog.setView(container)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
+        container.post { container.requestFocus(View.FOCUS_DOWN) }
     }
 
     private fun showExitDialog() {
@@ -713,10 +742,13 @@ class PlayerActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(8) }
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(bg)
-            }
+            background = focusDrawable(
+                normalBg = bg,
+                normalStroke = 0x55FFFFFF,
+                focusedBg = bg,
+                focusedStroke = 0xFFE6BD70.toInt(),
+                radiusDp = 10
+            )
             setOnClickListener {
                 dialog.dismiss()
                 onClick()
@@ -732,6 +764,7 @@ class PlayerActivity : ComponentActivity() {
         dialog.setView(container)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
+        container.post { container.requestFocus(View.FOCUS_DOWN) }
     }
 
     @OptIn(UnstableApi::class)
@@ -1050,9 +1083,11 @@ class PlayerActivity : ComponentActivity() {
         }
         topBar.addView(ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_revert)
-            setBackgroundColor(0x00000000)
+            isFocusable = true
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = focusDrawable(0x44160D20, 0x33FFFFFF, radiusDp = 20)
             setColorFilter(Color.WHITE)
-            setOnClickListener { finish() }
+            setOnClickListener { showExitDialog() }
         })
         titleText = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -1089,12 +1124,7 @@ class PlayerActivity : ComponentActivity() {
             setPadding(dp(14), dp(6), dp(14), dp(6))
             minHeight = 0
             minimumHeight = 0
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(0xB3160D20.toInt())
-                setStroke(dp(1), 0x88B94AFF.toInt())
-            }
+            background = focusDrawable(0xCC160D20.toInt(), 0x88B94AFF.toInt(), radiusDp = 18)
             setOnClickListener {
                 playerView.showController()
                 showTrackSelectorDialog()
@@ -1126,12 +1156,7 @@ class PlayerActivity : ComponentActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = dp(6) }
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(16).toFloat()
-                    setColor(0xB3160D20.toInt())
-                    setStroke(dp(1), 0x88B94AFF.toInt())
-                }
+                background = focusDrawable(0xCC160D20.toInt(), 0x88B94AFF.toInt(), radiusDp = 16)
                 setOnClickListener {
                     playerView.showController()
                     onTap()
