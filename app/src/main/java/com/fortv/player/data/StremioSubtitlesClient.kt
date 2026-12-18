@@ -1,6 +1,8 @@
 package com.fortv.player.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
@@ -104,7 +106,7 @@ object XtreamVodLookup {
         }
         return mutex.withLock {
             if (key == cachedKey && cachedIndex.isNotEmpty()) {
-                return cachedIndex to null
+                return@withLock cachedIndex to null
             }
             var firstErr: String? = null
             val loaded = ArrayList<VodMovie>()
