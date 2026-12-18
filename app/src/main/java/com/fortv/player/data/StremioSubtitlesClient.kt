@@ -70,3 +70,35 @@ object StremioSubtitlesClient {
         }.getOrDefault(emptyList())
     }
 }
+
+object XtreamVodLookup {
+    @Volatile
+    private var cachedKey: String = ""
+    @Volatile
+    private var cachedMovies: List<VodMovie> = emptyList()
+
+    suspend fun findMatches(servers: List<XtreamCredentials>, title: String): List<VodMovie> =
+        withContext(Dispatchers.IO) {
+            if (servers.isEmpty() || title.isBlank()) return@withContext emptyList()
+            val key = servers.joinToString("|") { it.id }
+            val index = if (key == cachedKey && cachedMovies.isNotEmpty()) {
+                cachedMovies
+            } else {
+                val loaded = servers.flatMap { creds ->
+                    runCatching { XtreamApi.getVodStreams(creds) }.getOrDefault(emptyList())
+                }
+                cachedKey = key
+                cachedMovies = loaded
+                loaded
+            }
+            val targetKey = CategoryNormalizer.titleGroupKey(title)
+            val targetNorm = SearchUtils.normalize(title)
+            if (targetKey.isBlank() && targetNorm.length < 3) return@withContext emptyList()
+            val matches = index.filter { m ->
+                val mk = CategoryNormalizer.titleGroupKey(m.name)
+                (targetKey.isNotBlank() && mk == targetKey) ||
+                    (targetNorm.length >= 4 && m.searchNorm == targetNorm)
+            }
+            matches.distinctBy { "${it.creds.id}_${it.extension}" }.take(4)
+        }
+}

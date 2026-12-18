@@ -2061,8 +2061,13 @@ fun MovieDetailScreen(
                 }
             }
             val isAddonsOnlyMovie = movie.creds.cleanServer == "addons://local"
-            // Películas y series funcionan solo por addons; Xtream queda exclusivo para TV en vivo
-            val xtreamSources = emptyList<VodMovie>()
+            var xtreamSources by remember(movie.uniqueKey) { mutableStateOf<List<VodMovie>>(emptyList()) }
+            LaunchedEffect(movie.uniqueKey, movie.name) {
+                val servers = PrefsManager(context).getServers()
+                if (servers.isNotEmpty()) {
+                    xtreamSources = com.fortv.player.data.XtreamVodLookup.findMatches(servers, movie.name)
+                }
+            }
             var showSourcesDialog by remember(movie.uniqueKey) { mutableStateOf(false) }
 
             data class PlayCandidate(val label: String, val url: String, val sourceTag: String, val score: Int)
@@ -2077,13 +2082,14 @@ fun MovieDetailScreen(
                         score = s
                     )
                 }
+                // Xtream solo como opción manual en Fuentes / Calidad (no pisa a los addons en Play)
                 val xtreamCands = xtreamSources.map { src ->
                     val url = XtreamApi.movieUrl(src.creds, src.streamId, src.extension)
                     PlayCandidate(
-                        label = "${src.creds.hostLabel} · ${src.extension.uppercase()} (Xtream)",
+                        label = "Xtream (Manual) · ${src.creds.hostLabel} · ${src.extension.uppercase()}",
                         url = url,
                         sourceTag = src.creds.hostLabel,
-                        score = 190
+                        score = -999
                     )
                 }
                 (addonCands + xtreamCands).sortedByDescending { it.score }
