@@ -253,7 +253,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun bootWithCache(servers: List<XtreamCredentials>) {
         viewModelScope.launch {
             val cached = CatalogCache.load(getApplication(), servers)
-            if (cached != null) {
+            if (cached != null && cached.vodMovies.isNotEmpty() && cached.seriesList.isNotEmpty()) {
                 val sections = withContext(Dispatchers.Default) {
                     buildHomeSections(cached.vodCategories, cached.vodMovies)
                 }
@@ -425,12 +425,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = _uiState.value.copy(isLoading = false)
             scheduleFilter(immediate = true)
             val snap = _uiState.value
-            CatalogCache.save(
-                getApplication(),
-                snap.vodCategories, snap.vodMovies,
-                snap.seriesCategories, snap.seriesList,
-                snap.liveCategories, snap.liveChannels
-            )
+            if (snap.vodMovies.isNotEmpty() || snap.seriesList.isNotEmpty()) {
+                CatalogCache.save(
+                    getApplication(),
+                    snap.vodCategories, snap.vodMovies,
+                    snap.seriesCategories, snap.seriesList,
+                    snap.liveCategories, snap.liveChannels
+                )
+            }
         }
     }
 

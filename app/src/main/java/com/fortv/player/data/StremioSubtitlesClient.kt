@@ -84,7 +84,7 @@ object XtreamVodLookup {
         val tokens: Set<String>
     )
 
-    private val lock = Any()
+    private val mutex = Mutex()
     @Volatile
     private var cachedKey: String = ""
     @Volatile
@@ -97,12 +97,12 @@ object XtreamVodLookup {
     private fun tokenize(norm: String): Set<String> =
         norm.split(" ").filter { it.length >= 2 && it !in stopWords }.toSet()
 
-    private fun loadIndex(servers: List<XtreamCredentials>): Pair<List<IndexedMovie>, String?> {
+    private suspend fun loadIndex(servers: List<XtreamCredentials>): Pair<List<IndexedMovie>, String?> {
         val key = servers.joinToString("|") { it.id }
         if (key == cachedKey && cachedIndex.isNotEmpty()) {
             return cachedIndex to null
         }
-        synchronized(lock) {
+        return mutex.withLock {
             if (key == cachedKey && cachedIndex.isNotEmpty()) {
                 return cachedIndex to null
             }
@@ -122,7 +122,7 @@ object XtreamVodLookup {
             cachedKey = key
             cachedIndex = indexed
             lastError = firstErr
-            return indexed to firstErr
+            indexed to firstErr
         }
     }
 
