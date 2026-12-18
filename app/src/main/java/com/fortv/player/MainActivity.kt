@@ -2198,18 +2198,40 @@ fun MovieDetailScreen(
                                 fontSize = 13.sp
                             )
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.heightIn(max = 360.dp),
+                            val shownCandidates = remember(allCandidates) {
+                                val addonsTop = allCandidates.filter { it.score > -900 }.take(20)
+                                val xtreamManual = allCandidates.filter { it.score <= -900 }
+                                addonsTop + xtreamManual
+                            }
+                            val listScroll = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 360.dp)
+                                    .verticalScroll(listScroll),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(allCandidates.size) { idx ->
-                                    val cand = allCandidates[idx]
+                                shownCandidates.forEachIndexed { idx, cand ->
                                     val isBest = idx == 0
+                                    var rowFocused by remember(cand.url, idx) { mutableStateOf(false) }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (isBest) Color(0xFF35105B) else Color(0xFF231636))
+                                            .background(
+                                                when {
+                                                    rowFocused -> Color(0xFF4C1D95)
+                                                    isBest -> Color(0xFF35105B)
+                                                    else -> Color(0xFF231636)
+                                                }
+                                            )
+                                            .border(
+                                                width = if (rowFocused) 3.dp else 1.dp,
+                                                color = if (rowFocused) DoradoCalido else if (isBest) Color(0x88B94AFF) else Color(0x22FFFFFF),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .onFocusChanged { rowFocused = it.isFocused }
+                                            .focusable()
                                             .clickable {
                                                 showSourcesDialog = false
                                                 val rest = allCandidates.filterIndexed { i, _ -> i != idx }.map { it.url }.distinct().take(6)
@@ -2223,7 +2245,11 @@ fun MovieDetailScreen(
                                                     backdropUrl = heroImage,
                                                     logoUrl = details?.logoUrl.orEmpty(),
                                                     overview = details?.plot.orEmpty(),
-                                                    mediaTypeLabel = "Película · ${cand.sourceTag}"
+                                                    mediaTypeLabel = "Película · ${cand.sourceTag}",
+                                                    qualityLabels = allCandidates.map { it.label },
+                                                    qualityUrls = allCandidates.map { it.url },
+                                                    imdbId = imdbId,
+                                                    contentType = "movie"
                                                 )
                                             }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2232,7 +2258,8 @@ fun MovieDetailScreen(
                                         Text(
                                             text = if (isBest) "★ ${cand.label}" else cand.label,
                                             color = Color.White,
-                                            fontSize = 12.sp,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (rowFocused || isBest) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -2243,9 +2270,11 @@ fun MovieDetailScreen(
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showSourcesDialog = false }) {
-                            Text("Cerrar", color = Color(0xFFC084FC))
-                        }
+                        TvActionButton(
+                            text = "Cerrar",
+                            containerColor = Color(0xFF35105B),
+                            onClick = { showSourcesDialog = false }
+                        )
                     }
                 )
             }
