@@ -2065,10 +2065,21 @@ fun MovieDetailScreen(
             }
             val isAddonsOnlyMovie = movie.creds.cleanServer == "addons://local"
             var xtreamSources by remember(movie.uniqueKey) { mutableStateOf<List<VodMovie>>(emptyList()) }
-            LaunchedEffect(movie.uniqueKey, movie.name) {
+            var xtreamLoading by remember(movie.uniqueKey) { mutableStateOf(false) }
+            var xtreamStatus by remember(movie.uniqueKey) { mutableStateOf("") }
+            LaunchedEffect(movie.uniqueKey, movie.name, details?.plot) {
                 val servers = PrefsManager(context).getSavedServersForLookup()
-                if (servers.isNotEmpty()) {
-                    xtreamSources = com.fortv.player.data.XtreamVodLookup.findMatches(servers, movie.name)
+                if (servers.isEmpty()) {
+                    xtreamLoading = false
+                    xtreamStatus = "Xtream: sin servidor guardado"
+                } else {
+                    xtreamLoading = true
+                    xtreamStatus = "Xtream: buscando en tu servidor..."
+                    val candidates = listOfNotNull(movie.name, movie.name.substringBefore(":").takeIf { it != movie.name })
+                    val res = com.fortv.player.data.XtreamVodLookup.findMatches(servers, candidates)
+                    xtreamSources = res.matches
+                    xtreamStatus = res.status
+                    xtreamLoading = false
                 }
             }
             var showSourcesDialog by remember(movie.uniqueKey) { mutableStateOf(false) }
@@ -2234,7 +2245,7 @@ fun MovieDetailScreen(
                                             .focusable()
                                             .clickable {
                                                 showSourcesDialog = false
-                                                val rest = allCandidates.filterIndexed { i, _ -> i != idx }.map { it.url }.distinct().take(6)
+                                                val rest = allCandidates.filter { it.url != cand.url }.map { it.url }.distinct().take(6)
                                                 PlayerActivity.launch(
                                                     context,
                                                     movie.name,
@@ -2257,14 +2268,22 @@ fun MovieDetailScreen(
                                     ) {
                                         Text(
                                             text = if (isBest) "★ ${cand.label}" else cand.label,
-                                            color = Color.White,
+                                            color = if (cand.score <= -900) DoradoCalido else Color.White,
                                             fontSize = 13.sp,
-                                            fontWeight = if (rowFocused || isBest) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (rowFocused || isBest || cand.score <= -900) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                }
+                                if (xtreamSources.isEmpty() && xtreamStatus.isNotBlank()) {
+                                    Text(
+                                        text = xtreamStatus,
+                                        color = if (xtreamLoading) DoradoCalido else Color(0xFF9E94AD),
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                    )
                                 }
                             }
                         }

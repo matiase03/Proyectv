@@ -71,41 +71,116 @@ object StremioSubtitlesClient {
     }
 }
 
+data class XtreamLookupResult(
+    val matches: List<VodMovie>,
+    val status: String
+)
+
 object XtreamVodLookup {
+    private data class IndexedMovie(
+        val movie: VodMovie,
+        val matchKey: String,
+        val norm: String,
+        val tokens: Set<String>
+    )
+
+    private val lock = Any()
     @Volatile
     private var cachedKey: String = ""
     @Volatile
-    private var cachedMovies: List<VodMovie> = emptyList()
+    private var cachedIndex: List<IndexedMovie> = emptyList()
+    @Volatile
+    private var lastError: String? = null
 
-    suspend fun findMatches(servers: List<XtreamCredentials>, title: String): List<VodMovie> =
-        withContext(Dispatchers.IO) {
-            if (servers.isEmpty() || title.isBlank()) return@withContext emptyList()
-            val key = servers.joinToString("|") { it.id }
-            val index = if (key == cachedKey && cachedMovies.isNotEmpty()) {
-                cachedMovies
-            } else {
-                val loaded = servers.flatMap { creds ->
-                    runCatching { XtreamApi.getVodStreams(creds) }.getOrDefault(emptyList())
+    private val stopWords = setOf("el", "la", "los", "las", "un", "una", "the", "del", "de", "and", "of")
+
+    private fun tokenize(norm: String): Set<String> =
+        norm.split(" ").filter { it.length >= 2 && it !in stopWords }.toSet()
+
+    private fun loadIndex(servers: List<XtreamCredentials>): Pair<List<IndexedMovie>, String?> {
+        val key = servers.joinToString("|") { it.id }
+        if (key == cachedKey && cachedIndex.isNotEmpty()) {
+            return cachedIndex to null
+        }
+        synchronized(lock) {
+            if (key == cachedKey && cachedIndex.isNotEmpty()) {
+                return cachedIndex to null
+            }
+            var firstErr: String? = null
+            val loaded = ArrayList<VodMovie>()
+            for (creds in servers) {
+                try {
+                    loaded.addAll(XtreamApi.getVodStreams(creds))
+                } catch (e: Exception) {
+                    if (firstErr == null) firstErr = e.message ?: e.javaClass.simpleName
                 }
-                cachedKey = key
-                cachedMovies = loaded
-                loaded
             }
-            val targetKey = CategoryNormalizer.titleGroupKey(title)
-            val targetNorm = SearchUtils.normalize(title)
-            if (targetKey.isBlank() && targetNorm.length < 3) return@withContext emptyList()
-            val tokens = targetNorm.split(" ").filter { it.length >= 3 }.toSet()
-            val matches = index.filter { m ->
-                val mk = CategoryNormalizer.titleGroupKey(m.name)
-                val exact = (targetKey.isNotBlank() && mk == targetKey) ||
-                    (targetNorm.length >= 4 && (m.searchNorm == targetNorm || m.searchNorm.contains(targetNorm) || targetNorm.contains(m.searchNorm)))
-                val fuzzy = if (!exact && tokens.size >= 2) {
-                    val mTokens = m.searchNorm.split(" ").filter { it.length >= 3 }.toSet()
-                    val overlap = tokens.intersect(mTokens).size
-                    overlap == tokens.size || (tokens.size >= 3 && overlap >= tokens.size - 1)
-                } else false
-                exact || fuzzy
+            val indexed = loaded.map { m ->
+                val mk = CategoryNormalizer.tmdbMatchKey(m.name)
+                IndexedMovie(m, mk, m.searchNorm, tokenize(mk))
             }
-            matches.distinctBy { "${it.creds.id}_${it.extension}" }.take(4)
+            cachedKey = key
+            cachedIndex = indexed
+            lastError = firstErr
+            return indexed to firstErr
+        }
+    }
+
+    suspend fun findMatches(servers: List<XtreamCredentials>, titles: List<String>): XtreamLookupResult =
+        withContext(Dispatchers.IO) {
+            if (servers.isEmpty()) {
+                return@withContext XtreamLookupResult(emptyList(), "Xtream: sin servidor guardado")
+            }
+            val cleanTitles = titles.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (cleanTitles.isEmpty()) {
+                return@withContext XtreamLookupResult(emptyList(), "Xtream: sin título para buscar")
+            }
+            val (index, err) = loadIndex(servers)
+            if (index.isEmpty()) {
+                val msg = if (!err.isNullOrBlank()) "Xtream: error ($err)" else "Xtream: catálogo VOD vacío"
+                return@withContext XtreamLookupResult(emptyList(), msg)
+            }
+            val targets = cleanTitles.map { t ->
+                val mk = CategoryNormalizer.tmdbMatchKey(t)
+                val norm = SearchUtils.normalize(t)
+                Triple(mk, norm, tokenize(mk))
+            }.filter { it.first.isNotBlank() || it.second.length >= 3 }
+
+            val scored = ArrayList<Pair<Int, VodMovie>>()
+            for (item in index) {
+                var best = 0
+                for ((tKey, tNorm, tTokens) in targets) {
+                    val s = when {
+                        tKey.isNotBlank() && item.matchKey == tKey -> 100
+                        tKey.length >= 4 && item.matchKey.contains(tKey) -> 80
+                        item.matchKey.length >= 4 && tKey.contains(item.matchKey) -> 70
+                        tNorm.length >= 4 && (item.norm == tNorm || item.norm.contains(tNorm)) -> 65
+                        tTokens.size >= 2 -> {
+                            val overlap = tTokens.intersect(item.tokens).size
+                            when {
+                                overlap == tTokens.size -> 75
+                                tTokens.size >= 3 && overlap >= tTokens.size - 1 -> 55
+                                else -> 0
+                            }
+                        }
+                        else -> 0
+                    }
+                    if (s > best) best = s
+                }
+                if (best > 0) scored.add(best to item.movie)
+            }
+
+            val top = scored
+                .sortedByDescending { it.first }
+                .map { it.second }
+                .distinctBy { "${it.creds.id}_${it.streamId}" }
+                .take(4)
+
+            val status = if (top.isNotEmpty()) {
+                "Xtream: ${top.size} encontradas"
+            } else {
+                "Xtream: 0 coincidencias (${index.size} pelis en catálogo)"
+            }
+            XtreamLookupResult(top, status)
         }
 }
