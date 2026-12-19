@@ -641,21 +641,21 @@ fun SnowfallOverlay(modifier: Modifier = Modifier) {
     var tick by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(33L)
+            delay(66L)
             tick += 1L
         }
     }
     val flakes = remember {
-        List(26) { i ->
+        List(14) { i ->
             Triple(
                 ((i * 37) % 100) / 100f,
                 ((i * 53) % 100) / 100f,
-                2.2f + (i % 4) * 1.1f
+                2.2f + (i % 3) * 1.1f
             )
         }
     }
     val sparkles = remember {
-        List(8) { i ->
+        List(4) { i ->
             Triple(
                 ((i * 71 + 13) % 100) / 100f,
                 ((i * 43 + 7) % 100) / 100f,
@@ -664,7 +664,7 @@ fun SnowfallOverlay(modifier: Modifier = Modifier) {
         }
     }
     Canvas(modifier = modifier) {
-        val t = tick * 0.033f
+        val t = tick * 0.066f
         flakes.forEachIndexed { idx, (xBase, yBase, radius) ->
             val speed = 0.022f + (idx % 5) * 0.008f
             val yFrac = (yBase + t * speed) % 1f
@@ -929,8 +929,13 @@ fun ProfilePickerScreen(
             .background(NegroProfundo)
     ) {
         if (backdropUrl.isNotBlank()) {
+            val pfCtx = LocalContext.current
             AsyncImage(
-                model = backdropUrl,
+                model = ImageRequest.Builder(pfCtx)
+                    .data(backdropUrl)
+                    .size(720, 405)
+                    .crossfade(false)
+                    .build(),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -1011,7 +1016,7 @@ fun ProfilePickerScreen(
             ) {
                 profiles.forEach { profile ->
                     var focused by remember(profile.id) { mutableStateOf(false) }
-                    val sc by animateFloatAsState(if (focused) 1.12f else 1f, tween(160), label = "pfScale")
+                    val sc by animateFloatAsState(if (focused) 1.12f else 1f, tween(90), label = "pfScale")
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -1061,7 +1066,7 @@ fun ProfilePickerScreen(
                 // + Agregar usuario
                 if (profiles.size < 5) {
                     var addFocused by remember { mutableStateOf(false) }
-                    val sc by animateFloatAsState(if (addFocused) 1.12f else 1f, tween(160), label = "addPf")
+                    val sc by animateFloatAsState(if (addFocused) 1.12f else 1f, tween(90), label = "addPf")
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -1287,7 +1292,7 @@ fun TvSidebarMenu(
             HomeTab.entries.forEach { tab ->
                 var focused by remember { mutableStateOf(false) }
                 val selected = activeTab == tab
-                val scale by animateFloatAsState(if (focused) 1.14f else 1f, tween(140), label = "navIconScale")
+                val scale by animateFloatAsState(if (focused) 1.14f else 1f, tween(80), label = "navIconScale")
                 Box(
                     modifier = Modifier
                         .size(46.dp)
@@ -1428,7 +1433,7 @@ fun HomeScreen(
                         )
                     )
             ) {
-                SnowfallOverlay(modifier = Modifier.fillMaxSize())
+                if (state.activeTab == HomeTab.HOME) SnowfallOverlay(modifier = Modifier.fillMaxSize())
                 HomeContentArea(state = state, vm = vm, scrollStates = scrollStates)
                 TopRightStatusPill(
                     modifier = Modifier
@@ -1826,7 +1831,8 @@ fun Top10PosterCard(rank: Int, title: String, imageUrl: String, rating: String, 
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(imageUrl)
-                    .size(260, 390)
+                    .size(210, 315)
+                    .allowHardware(true)
                     .crossfade(false)
                     .build(),
                 contentDescription = title,
@@ -3185,61 +3191,73 @@ fun SeriesDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .tvFocusBox(RoundedCornerShape(8.dp), focusedBg = Color(0xFF282834), scaleOnFocus = 1.02f)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(NetflixCard)
-                                .clickable {
-                                    val idx = episodes.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
-                                    val remaining = episodes.drop(idx + 1)
-                                    PlayerActivity.launch(
-                                        context,
-                                        "${series.name} - T${ep.season}E${ep.episodeNum}",
-                                        XtreamApi.seriesUrl(series.creds, ep.id, ep.extension),
-                                        nextUrls = remaining.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
-                                        nextTitles = remaining.map { "${series.name} - T${it.season}E${it.episodeNum}" },
-                                        historyKey = "${series.uniqueKey}_ep_${ep.id}",
-                                        imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
-                                        backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
-                                        logoUrl = details?.logoUrl.orEmpty(),
-                                        overview = plot,
-                                        mediaTypeLabel = "Serie"
-                                    )
-                                }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .border(0.75.dp, GlassBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (ep.imageUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(ep.imageUrl)
-                                        .size(210, 124)
-                                        .crossfade(false)
-                                        .build(),
-                                    contentDescription = ep.title,
-                                    modifier = Modifier
-                                        .width(105.dp)
-                                        .height(62.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF23232A)),
-                                    contentScale = ContentScale.Crop
-                                )
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "${ep.episodeNum}. ${ep.title}",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (ep.duration.isNotBlank()) {
-                                    Text(ep.duration, color = Color.Gray, fontSize = 12.sp)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusBox(RoundedCornerShape(8.dp), focusedBg = Color(0xFF282834), scaleOnFocus = 1.01f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .focusable()
+                                    .clickable {
+                                        val idx = episodes.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
+                                        val remaining = episodes.drop(idx + 1)
+                                        PlayerActivity.launch(
+                                            context,
+                                            "${series.name} - T${ep.season}E${ep.episodeNum}",
+                                            XtreamApi.seriesUrl(series.creds, ep.id, ep.extension),
+                                            nextUrls = remaining.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
+                                            nextTitles = remaining.map { "${series.name} - T${it.season}E${it.episodeNum}" },
+                                            historyKey = "${series.uniqueKey}_ep_${ep.id}",
+                                            imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
+                                            backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
+                                            logoUrl = details?.logoUrl.orEmpty(),
+                                            overview = plot,
+                                            mediaTypeLabel = "Serie"
+                                        )
+                                    }
+                                    .padding(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (ep.imageUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(ep.imageUrl)
+                                            .size(210, 124)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = ep.title,
+                                        modifier = Modifier
+                                            .width(105.dp)
+                                            .height(62.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF23232A)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Spacer(Modifier.width(10.dp))
                                 }
-                                if (ep.plot.isNotBlank()) {
-                                    Text(ep.plot, color = Color.LightGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${ep.episodeNum}. ${ep.title}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (ep.duration.isNotBlank()) {
+                                        Text(ep.duration, color = Color.Gray, fontSize = 12.sp)
+                                    }
+                                    if (ep.plot.isNotBlank()) {
+                                        Text(ep.plot, color = Color.LightGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
                             }
                             if (!details?.imdbId.isNullOrBlank()) {
                                 TvChip(
@@ -3251,9 +3269,7 @@ fun SeriesDetailScreen(
                                         addonDialogStreams = emptyList()
                                     }
                                 )
-                                Spacer(Modifier.width(6.dp))
                             }
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
                         }
                     }
                 }
