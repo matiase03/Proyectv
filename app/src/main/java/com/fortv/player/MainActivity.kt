@@ -1090,8 +1090,7 @@ fun ProfilePickerScreen(
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Agregar
-usuario",
+                            "Agregar\nusuario",
                             color = if (addFocused) Color.White else BlancoNieve.copy(alpha = 0.85f),
                             fontSize = 14.sp,
                             fontWeight = if (addFocused) FontWeight.Bold else FontWeight.Medium,
