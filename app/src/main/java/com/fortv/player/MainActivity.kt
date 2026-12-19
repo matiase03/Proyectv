@@ -48,6 +48,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.items
@@ -85,9 +88,13 @@ import com.fortv.player.ui.MainUiState
 import com.fortv.player.ui.SortOrder
 import com.fortv.player.ui.MainViewModel
 
-private val NegroProfundo = Color(0xFF09070D)
-private val NegroViolaceo = Color(0xFF160D20)
-private val VioletaOscuro = Color(0xFF35105B)
+private val NegroProfundo = Color(0xFF07050B)
+private val NegroViolaceo = Color(0xFF140C1E)
+private val VioletaOscuro = Color(0xFF2E104E)
+private val GlassSurface = Color(0x5C1B1129)
+private val GlassSurfaceStrong = Color(0xCC120B1D)
+private val GlassBorder = Color(0x26FFFFFF)
+private val GlassGoldBorder = Color(0x66E6BD70)
 private val VioletaPrincipal = Color(0xFF8125C9)
 private val VioletaNeon = Color(0xFFB94AFF)
 private val MagentaNavidad = Color(0xFFE04BBD)
@@ -165,31 +172,37 @@ private fun TvChip(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        focused && selected -> NetflixRed
-        focused -> Color(0xFF32323D)
-        selected -> NetflixRed
-        else -> NetflixCard
+    val bgBrush = when {
+        focused && selected -> Brush.horizontalGradient(listOf(VioletaNeon, VioletaPrincipal))
+        selected -> Brush.horizontalGradient(listOf(VioletaPrincipal.copy(alpha = 0.92f), VioletaOscuro.copy(alpha = 0.95f)))
+        focused -> Brush.horizontalGradient(listOf(Color(0xBB2C1B44), Color(0xBB1E132E)))
+        else -> Brush.horizontalGradient(listOf(GlassSurface, Color(0x44120B1C)))
+    }
+    val borderColor = when {
+        focused -> DoradoCalido
+        selected -> VioletaNeon.copy(alpha = 0.65f)
+        else -> GlassBorder
     }
     Box(
         modifier = Modifier
             .scale(if (focused) 1.07f else 1f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(bg)
+            .clip(RoundedCornerShape(999.dp))
+            .background(bgBrush)
             .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) DoradoCalido else Color(0x44FFFFFF),
-                shape = RoundedCornerShape(20.dp)
+                width = if (focused) 2.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(999.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 15.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
-            color = Color.White,
-            fontSize = 13.sp,
+            color = if (focused || selected) Color.White else BlancoNieve.copy(alpha = 0.86f),
+            fontSize = 12.sp,
+            letterSpacing = 0.2.sp,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
@@ -328,6 +341,15 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         }
     }
 
+    val homeListState = rememberLazyListState()
+    val liveListState = rememberLazyListState()
+    val moviesGridState = rememberLazyGridState()
+    val seriesGridState = rememberLazyGridState()
+    val favoritesGridState = rememberLazyGridState()
+    val scrollStates = remember(homeListState, liveListState, moviesGridState, seriesGridState, favoritesGridState) {
+        AppScrollStates(homeListState, liveListState, moviesGridState, seriesGridState, favoritesGridState)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     when {
         !state.isLoggedIn -> {
@@ -358,7 +380,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
             )
         }
         else -> {
-            HomeScreen(state = state, vm = vm)
+            HomeScreen(state = state, vm = vm, scrollStates = scrollStates)
         }
     }
     AnimatedVisibility(
@@ -678,10 +700,18 @@ fun TvSidebarMenu(
 ) {
     Column(
         modifier = Modifier
-            .width(198.dp)
+            .width(196.dp)
             .fillMaxHeight()
-            .background(Brush.verticalGradient(listOf(NegroProfundo, NegroViolaceo, NegroProfundo)))
-            .border(1.dp, VioletaOscuro.copy(alpha = 0.55f))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xEE0B0712),
+                        GlassSurfaceStrong,
+                        Color(0xEE09060E)
+                    )
+                )
+            )
+            .border(1.dp, GlassBorder)
             .padding(bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -843,16 +873,45 @@ fun PhoneBottomBar(
     }
 }
 
+data class AppScrollStates(
+    val homeList: LazyListState,
+    val liveList: LazyListState,
+    val moviesGrid: LazyGridState,
+    val seriesGrid: LazyGridState,
+    val favoritesGrid: LazyGridState
+)
+
 @Composable
-fun HomeScreen(state: MainUiState, vm: MainViewModel) {
+fun HomeScreen(state: MainUiState, vm: MainViewModel, scrollStates: AppScrollStates) {
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     if (isWideScreen) {
-        Row(modifier = Modifier.fillMaxSize().background(NegroProfundo)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        listOf(NegroProfundo, Color(0xFF10081A), NegroProfundo)
+                    )
+                )
+        ) {
             TvSidebarMenu(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) })
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                VioletaOscuro.copy(alpha = 0.24f),
+                                Color.Transparent,
+                                Color(0x44000000)
+                            )
+                        )
+                    )
+            ) {
                 SnowfallOverlay(modifier = Modifier.fillMaxSize())
-                HomeContentArea(state = state, vm = vm)
+                HomeContentArea(state = state, vm = vm, scrollStates = scrollStates)
                 TopRightStatusPill(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -866,14 +925,14 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel) {
             bottomBar = { PhoneBottomBar(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) }) }
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-                HomeContentArea(state = state, vm = vm)
+                HomeContentArea(state = state, vm = vm, scrollStates = scrollStates)
             }
         }
     }
 }
 
 @Composable
-fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
+fun HomeContentArea(state: MainUiState, vm: MainViewModel, scrollStates: AppScrollStates) {
     val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -919,7 +978,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
             }
         } else {
             when (state.activeTab) {
-                HomeTab.HOME -> NetflixHomeFeed(state = state, vm = vm)
+                HomeTab.HOME -> NetflixHomeFeed(state = state, vm = vm, listState = scrollStates.homeList)
                 HomeTab.SEARCH -> UnifiedSearchScreen(state = state, vm = vm)
 
                 HomeTab.LIVE -> {
@@ -930,6 +989,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                             onSelect = { vm.setCategory(it) }
                         )
                         LazyColumn(
+                            state = scrollStates.liveList,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(bottom = 16.dp)
                         ) {
@@ -990,7 +1050,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                 }
 
                 HomeTab.MOVIES -> {
-                    val gridState = rememberLazyGridState()
+                    val gridState = scrollStates.moviesGrid
                     LaunchedEffect(gridState, state.selectedCategoryKey, state.filteredVodMovies.size, state.searchQuery) {
                         snapshotFlow {
                             val layout = gridState.layoutInfo
@@ -1010,31 +1070,6 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
                     ) {
-                        item(key = "movies_search", span = { GridItemSpan(maxLineSpan) }) {
-                            OutlinedTextField(
-                                value = state.searchQuery,
-                                onValueChange = { vm.setSearch(it) },
-                                placeholder = { Text("Buscar películas...") },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    if (state.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { vm.setSearch("") }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Limpiar")
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (state.popularActors.isNotEmpty() && state.searchQuery.isBlank()) {
-                            item(key = "movies_actors", span = { GridItemSpan(maxLineSpan) }) {
-                                PopularActorsRow(
-                                    actors = state.popularActors,
-                                    onActorClick = { vm.setSearch(it.name) }
-                                )
-                            }
-                        }
                         item(key = "movies_sort", span = { GridItemSpan(maxLineSpan) }) {
                             SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
                         }
@@ -1086,7 +1121,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                 }
 
                 HomeTab.SERIES -> {
-                    val gridState = rememberLazyGridState()
+                    val gridState = scrollStates.seriesGrid
                     LaunchedEffect(gridState, state.selectedCategoryKey, state.filteredSeriesList.size, state.searchQuery) {
                         snapshotFlow {
                             val layout = gridState.layoutInfo
@@ -1106,23 +1141,6 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
                     ) {
-                        item(key = "series_search", span = { GridItemSpan(maxLineSpan) }) {
-                            OutlinedTextField(
-                                value = state.searchQuery,
-                                onValueChange = { vm.setSearch(it) },
-                                placeholder = { Text("Buscar series...") },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    if (state.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { vm.setSearch("") }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Limpiar")
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
                         item(key = "series_sort", span = { GridItemSpan(maxLineSpan) }) {
                             SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
                         }
@@ -1174,7 +1192,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                 }
 
                 HomeTab.FAVORITES -> {
-                    FavoritesScreen(state = state, vm = vm)
+                    FavoritesScreen(state = state, vm = vm, gridState = scrollStates.favoritesGrid)
                 }
 
                 HomeTab.ACCOUNT -> {
@@ -1207,7 +1225,7 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
                     .width(4.dp)
                     .height(20.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(NetflixRed)
+                    .background(Brush.verticalGradient(listOf(VioletaNeon, DoradoCalido)))
             )
             Spacer(Modifier.width(10.dp))
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -1395,7 +1413,7 @@ fun ContinueWatchingCard(item: WatchHistoryItem, onClick: () -> Unit) {
 }
 
 @Composable
-fun FavoritesScreen(state: MainUiState, vm: MainViewModel) {
+fun FavoritesScreen(state: MainUiState, vm: MainViewModel, gridState: LazyGridState) {
     val favMovies = remember(state.vodMovies, state.favoriteKeys) {
         state.vodMovies.filter { it.uniqueKey in state.favoriteKeys }
     }
@@ -1410,6 +1428,7 @@ fun FavoritesScreen(state: MainUiState, vm: MainViewModel) {
             }
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1437,7 +1456,7 @@ fun FavoritesScreen(state: MainUiState, vm: MainViewModel) {
 }
 
 @Composable
-fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
+fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel, listState: LazyListState) {
     val context = LocalContext.current
     val featuredMovie = remember(state.vodMovies, state.trendingMovies) {
         state.trendingMovies.firstOrNull { it.iconUrl.isNotBlank() }
@@ -1491,6 +1510,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel) {
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
@@ -1914,49 +1934,69 @@ fun PosterCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
-            .tvFocusBox(RoundedCornerShape(12.dp), focusedBg = VioletaOscuro.copy(alpha = 0.65f), scaleOnFocus = 1.06f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(NegroViolaceo)
+            .scale(if (focused) 1.06f else 1f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (focused) Color(0xDD211234) else Color(0x99120B1B)
+            )
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) DoradoCalido else GlassBorder,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
             .clickable(onClick = onClick)
     ) {
         Box {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(imageUrl)
-                    .size(240, 360)
+                    .size(260, 390)
                     .crossfade(false)
                     .build(),
                 contentDescription = title,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
-                    .background(Color(0xFF23232A)),
+                    .background(Color(0xFF1A1324)),
                 contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0610))))
             )
             if (rating.isNotBlank() && rating != "0") {
                 Text(
                     text = "★ $rating",
-                    color = Color(0xFFFACC15),
+                    color = DoradoCalido,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xAA000000))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xB809060F))
+                        .border(0.75.dp, GlassGoldBorder, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }
         Text(
             text = title,
-            color = Color.White,
+            color = if (focused) Color.White else BlancoNieve.copy(alpha = 0.90f),
             fontSize = 12.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            lineHeight = 15.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(7.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
         )
     }
 }
@@ -2331,7 +2371,7 @@ fun MovieDetailScreen(
             if (showSourcesDialog) {
                 AlertDialog(
                     onDismissRequest = { showSourcesDialog = false },
-                    containerColor = Color(0xFF160D20),
+                    containerColor = Color(0xF0120B1C),
                     title = {
                         Text(
                             "Elegir fuente (${allCandidates.size})",
