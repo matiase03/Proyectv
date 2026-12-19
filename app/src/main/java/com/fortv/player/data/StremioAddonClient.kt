@@ -72,6 +72,24 @@ object StremioAddonClient {
     private val h264Regex = Regex("\\b(x264|h264|h\\.264|avc)\\b", RegexOption.IGNORE_CASE)
     private val camRegex = Regex("\\b(cam|camrip|hdts|ts|tc|telesync)\\b", RegexOption.IGNORE_CASE)
 
+    /** Metadata-based check (not audio-track inspection). Recognizes Latino addons too. */
+    fun isExplicitLatino(st: AddonStream): Boolean {
+        val streamMetadata = "${st.addonName} ${st.title} ${st.info}"
+        val low = streamMetadata.lowercase()
+        val addonLow = st.addonName.lowercase()
+        val hasLatinoFlag = listOf("🇲🇽", "🇦🇷", "🇨🇴", "🇨🇱", "🇵🇪", "🇻🇪", "🇺🇾").any { it in streamMetadata }
+        return latinoRegex.containsMatchIn(low) ||
+            hasLatinoFlag ||
+            "latin" in low ||
+            "latinobrid" in addonLow ||
+            "addon latam" in addonLow
+    }
+
+    fun isCamOrLowQualityRip(st: AddonStream): Boolean {
+        val blob = "${st.title} ${st.info}"
+        return camRegex.containsMatchIn(blob.lowercase())
+    }
+
     fun scoreStream(st: AddonStream): Int {
         val blob = "${st.addonName} ${st.title} ${st.info}"
         val low = blob.lowercase()
@@ -130,7 +148,7 @@ object StremioAddonClient {
                 if (body.isBlank()) return@use emptyList()
                 val streams = JSONObject(body).optJSONArray("streams") ?: return@use emptyList()
                 buildList {
-                    for (i in 0 until minOf(streams.length(), 20)) {
+                    for (i in 0 until streams.length()) {
                         val s = streams.optJSONObject(i) ?: continue
                         val streamUrl = s.optString("url", "").trim()
                         if (!streamUrl.startsWith("http://", ignoreCase = true) &&

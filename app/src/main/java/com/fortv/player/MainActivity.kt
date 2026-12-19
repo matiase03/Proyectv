@@ -2814,8 +2814,17 @@ fun MovieDetailScreen(
                 }
             }
             var showSourcesDialog by remember(movie.uniqueKey) { mutableStateOf(false) }
+            var showNoLatinoDialog by remember(movie.uniqueKey) { mutableStateOf(false) }
 
-            data class PlayCandidate(val label: String, val url: String, val sourceTag: String, val score: Int)
+            data class PlayCandidate(
+                val label: String,
+                val url: String,
+                val sourceTag: String,
+                val score: Int,
+                val isLatino: Boolean,
+                val isXtream: Boolean,
+                val isCam: Boolean
+            )
             val allCandidates = remember(addonStreams, xtreamSources) {
                 val addonCands = addonStreams.map { st ->
                     val s = StremioAddonClient.scoreStream(st)
@@ -2824,7 +2833,10 @@ fun MovieDetailScreen(
                         label = "${st.addonName} · $cleanInfo",
                         url = st.url,
                         sourceTag = st.addonName,
-                        score = s
+                        score = s,
+                        isLatino = StremioAddonClient.isExplicitLatino(st),
+                        isXtream = false,
+                        isCam = StremioAddonClient.isCamOrLowQualityRip(st)
                     )
                 }
                 // Xtream solo como opción manual en Fuentes / Calidad (no pisa a los addons en Play)
@@ -2834,14 +2846,22 @@ fun MovieDetailScreen(
                         label = "Xtream (Manual) · ${src.creds.hostLabel} · ${src.extension.uppercase()}",
                         url = url,
                         sourceTag = src.creds.hostLabel,
-                        score = -999
+                        score = -999,
+                        isLatino = false,
+                        isXtream = true,
+                        isCam = false
                     )
                 }
                 (addonCands + xtreamCands).sortedByDescending { it.score }
             }
 
-            LaunchedEffect(allCandidates.firstOrNull()?.url) {
-                allCandidates.firstOrNull()?.url?.let { PlayerActivity.prewarmUrl(it) }
+            val automaticLatinoCandidates = remember(allCandidates) {
+                allCandidates.filter { it.isLatino && !it.isXtream && !it.isCam }
+                    .sortedByDescending { it.score }
+            }
+
+            LaunchedEffect(automaticLatinoCandidates.firstOrNull()?.url) {
+                automaticLatinoCandidates.firstOrNull()?.url?.let { PlayerActivity.prewarmUrl(it) }
             }
             val trailerUrl = details?.trailerUrl?.takeIf { it.isNotBlank() }
 
@@ -2856,24 +2876,28 @@ fun MovieDetailScreen(
                     contentColor = Color.Black,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        val best = allCandidates.firstOrNull() ?: return@TvActionButton
-                        val fallbacks = allCandidates.drop(1).map { it.url }.distinct().take(6)
-                        PlayerActivity.launch(
-                            context,
-                            movie.name,
-                            best.url,
-                            extraFallbacks = fallbacks,
-                            historyKey = movie.uniqueKey,
-                            imageUrl = heroImage,
-                            backdropUrl = heroImage,
-                            logoUrl = details?.logoUrl.orEmpty(),
-                            overview = details?.plot.orEmpty(),
-                            mediaTypeLabel = "Película · ${best.sourceTag}",
-                            qualityLabels = allCandidates.map { it.label },
-                            qualityUrls = allCandidates.map { it.url },
-                            imdbId = imdbId,
-                            contentType = "movie"
-                        )
+                        val best = automaticLatinoCandidates.firstOrNull()
+                        if (best == null) {
+                            showNoLatinoDialog = true
+                        } else {
+                            val fallbacks = automaticLatinoCandidates.drop(1).map { it.url }.distinct().take(6)
+                            PlayerActivity.launch(
+                                context,
+                                movie.name,
+                                best.url,
+                                extraFallbacks = fallbacks,
+                                historyKey = movie.uniqueKey,
+                                imageUrl = heroImage,
+                                backdropUrl = heroImage,
+                                logoUrl = details?.logoUrl.orEmpty(),
+                                overview = details?.plot.orEmpty(),
+                                mediaTypeLabel = "Película · ${best.sourceTag} · Latino",
+                                qualityLabels = allCandidates.map { it.label },
+                                qualityUrls = allCandidates.map { it.url },
+                                imdbId = imdbId,
+                                contentType = "movie"
+                            )
+                        }
                     }
                 )
                 TvActionButton(
@@ -2906,17 +2930,88 @@ fun MovieDetailScreen(
             }
 
             if (loadingAddons) {
-                Text("Buscando el mejor enlace en latino...", color = DoradoCalido, fontSize = 12.sp)
+                Text("Buscando fuentes en latino...", color = DoradoCalido, fontSize = 12.sp)
             } else if (allCandidates.isEmpty() && addonsChecked) {
                 Text("No se encontraron enlaces disponibles ($imdbId).", color = Color.Gray, fontSize = 11.sp)
-            } else if (allCandidates.isNotEmpty()) {
-                val top = allCandidates.first()
+            } else if (automaticLatinoCandidates.isNotEmpty()) {
+                val top = automaticLatinoCandidates.first()
                 Text(
-                    "Mejor opción lista: ${top.label}",
+                    "Play automático: ${top.label}",
                     color = Color(0xFFC084FC),
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            } else if (allCandidates.isNotEmpty()) {
+                Text(
+                    "Sin latino declarado · Tocá Play para confirmar o abrí Fuentes",
+                    color = DoradoCalido,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (showNoLatinoDialog) {
+                AlertDialog(
+                    onDismissRequest = { showNoLatinoDialog = false },
+                    containerColor = Color(0xF0120B1C),
+                    title = {
+                        Text("No encontramos latino confirmado", color = Color.White, fontWeight = FontWeight.Bold)
+                    },
+                    text = {
+                        Text(
+                            when {
+                                loadingAddons || xtreamLoading ->
+                                    "Todavía estamos buscando fuentes. Podés revisar la lista completa o esperar unos segundos."
+                                allCandidates.isEmpty() ->
+                                    "No encontramos fuentes disponibles para esta película."
+                                else ->
+                                    "No hay una fuente no-CAM marcada como latino. ¿Querés elegir una manualmente o reproducir igual la mejor alternativa?"
+                            },
+                            color = Color.LightGray
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showNoLatinoDialog = false
+                            showSourcesDialog = true
+                        }) {
+                            Text("Ver todas las fuentes", color = DoradoCalido)
+                        }
+                    },
+                    dismissButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val alt = allCandidates.firstOrNull()
+                            if (alt != null) {
+                                TextButton(onClick = {
+                                    showNoLatinoDialog = false
+                                    val fallbacks = allCandidates.filter { it.url != alt.url }.map { it.url }.distinct().take(6)
+                                    PlayerActivity.launch(
+                                        context,
+                                        movie.name,
+                                        alt.url,
+                                        extraFallbacks = fallbacks,
+                                        historyKey = movie.uniqueKey,
+                                        imageUrl = heroImage,
+                                        backdropUrl = heroImage,
+                                        logoUrl = details?.logoUrl.orEmpty(),
+                                        overview = details?.plot.orEmpty(),
+                                        mediaTypeLabel = "Película · ${alt.sourceTag}",
+                                        qualityLabels = allCandidates.map { it.label },
+                                        qualityUrls = allCandidates.map { it.url },
+                                        imdbId = imdbId,
+                                        contentType = "movie"
+                                    )
+                                }) {
+                                    Text("Reproducir igual", color = Color.White)
+                                }
+                            }
+                            TextButton(onClick = { showNoLatinoDialog = false }) {
+                                Text("Cancelar", color = Color.LightGray)
+                            }
+                        }
+                    }
                 )
             }
 
@@ -2954,7 +3049,7 @@ fun MovieDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 shownCandidates.forEachIndexed { idx, cand ->
-                                    val isBest = idx == 0
+                                    val isBest = cand.url == automaticLatinoCandidates.firstOrNull()?.url
                                     var rowFocused by remember(cand.url, idx) { mutableStateOf(false) }
                                     Row(
                                         modifier = Modifier
