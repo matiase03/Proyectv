@@ -308,7 +308,8 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showIntro by remember { mutableStateOf(true) }
+    val isRecentSession = remember { PrefsManager(context).isRecentSession() }
+    var showIntro by remember { mutableStateOf(!isRecentSession) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isUpdating by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf(0f) }
@@ -323,6 +324,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshWatchHistory()
+                PrefsManager(context).markSessionActive()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -347,7 +349,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
     val prefsForProfiles = remember { PrefsManager(contextForProfiles) }
     var profiles by remember { mutableStateOf(prefsForProfiles.getProfiles()) }
     var activeProfileId by remember { mutableStateOf(prefsForProfiles.getActiveProfileId()) }
-    var showProfilePicker by remember { mutableStateOf(true) }
+    var showProfilePicker by remember { mutableStateOf(!isRecentSession) }
     var showPorritoAnim by remember { mutableStateOf(false) }
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
@@ -396,6 +398,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 onSelectProfile = { p ->
                     activeProfileId = p.id
                     prefsForProfiles.setActiveProfileId(p.id)
+                    prefsForProfiles.markSessionActive()
                     showProfilePicker = false
                     if (p.avatarKey == "porrito") {
                         showPorritoAnim = true
@@ -2568,7 +2571,32 @@ private fun UnifiedSearchScreen(
             TvChip("Series", selected = state.searchFilter == "SERIES", onClick = { vm.setSearchFilter("SERIES") })
         }
 
+        val searchCtx = LocalContext.current
+        val searchPrefs = remember { PrefsManager(searchCtx) }
+        var searchHistory by remember { mutableStateOf(searchPrefs.getSearchHistory()) }
+
         if (q.length < 2) {
+            if (searchHistory.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Búsquedas recientes", color = DoradoCalido, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    TvChip("Limpiar", selected = false, onClick = {
+                        searchPrefs.clearSearchHistory()
+                        searchHistory = emptyList()
+                    })
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                ) {
+                    items(searchHistory) { h ->
+                        TvChip(label = h, selected = false, onClick = { vm.setSearch(h) })
+                    }
+                }
+            }
             Text(
                 "Escribí al menos 2 letras para buscar películas y series juntas (catálogo local + TMDB).",
                 color = Color.LightGray,
@@ -3055,34 +3083,84 @@ fun SeriesDetailScreen(
             titleContentColor = BlancoNieve,
             title = { Text("Addons · T${ep.season}E${ep.episodeNum}", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (addonDialogLoading) {
+                if (addonDialogLoading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = VioletaNeon)
                         Text("Buscando enlaces en Addons...", color = DoradoCalido, fontSize = 12.sp)
-                    } else if (addonDialogStreams.isEmpty()) {
-                        Text("No se encontraron enlaces directos en tus addons activos.", color = Color.LightGray, fontSize = 13.sp)
-                    } else {
-                        addonDialogStreams.take(8).forEach { st ->
-                            TvActionButton(
-                                text = "${st.addonName} · ${st.title}",
-                                containerColor = VioletaOscuro,
-                                contentColor = BlancoNieve,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    addonDialogEp = null
-                                    PlayerActivity.launch(
-                                        context,
-                                        "${series.name} - T${ep.season}E${ep.episodeNum}",
-                                        st.url,
-                                        historyKey = "${series.uniqueKey}_ep_${ep.id}_addon",
-                                        imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
-                                        backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
-                                        logoUrl = details?.logoUrl.orEmpty(),
-                                        overview = details?.plot ?: series.plot,
-                                        mediaTypeLabel = "Serie · ${st.addonName}"
+                    }
+                } else if (addonDialogStreams.isEmpty()) {
+                    Text("No se encontraron enlaces directos en tus addons activos.", color = Color.LightGray, fontSize = 13.sp)
+                } else {
+                    val epCodeA = String.format(Locale.US, "s%02de%02d", ep.season, ep.episodeNum)
+                    val epCodeB = "${ep.season}x${String.format(Locale.US, "%02d", ep.episodeNum)}"
+                    val epCodeC = "${ep.season}x${ep.episodeNum}"
+                    val ranked = remember(addonDialogStreams, ep.season, ep.episodeNum) {
+                        addonDialogStreams.sortedByDescending { st ->
+                            val hay = "${st.title} ${st.info}".lowercase(Locale.ROOT)
+                            val epMatch = hay.contains(epCodeA) || hay.contains(epCodeB) || hay.contains(epCodeC)
+                            (if (epMatch) 2000 else 0) + StremioAddonClient.scoreStream(st)
+                        }.take(20)
+                    }
+                    val labels = ranked.map { st ->
+                        val infoClean = "${st.title} · ${st.info}".replace("\n", " ").trim().take(85)
+                        "${st.addonName} · $infoClean"
+                    }
+                    val urls = ranked.map { it.url }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ranked.forEachIndexed { idx, st ->
+                            var rowFocused by remember(st.url, idx) { mutableStateOf(false) }
+                            val label = labels[idx]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (rowFocused) Color(0xFF4C1D95) else if (idx == 0) Color(0xFF35105B) else Color(0xFF231636))
+                                    .border(
+                                        width = if (rowFocused) 3.dp else 1.dp,
+                                        color = if (rowFocused) DoradoCalido else if (idx == 0) Color(0x88B94AFF) else Color(0x22FFFFFF),
+                                        shape = RoundedCornerShape(10.dp)
                                     )
-                                }
-                            )
+                                    .onFocusChanged { rowFocused = it.isFocused }
+                                    .focusable()
+                                    .clickable {
+                                        addonDialogEp = null
+                                        val rest = urls.filter { it != st.url }.distinct().take(6)
+                                        PlayerActivity.launch(
+                                            context,
+                                            "${series.name} - T${ep.season}E${ep.episodeNum}",
+                                            st.url,
+                                            extraFallbacks = rest,
+                                            historyKey = "${series.uniqueKey}_ep_${ep.id}_addon",
+                                            imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
+                                            backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
+                                            logoUrl = details?.logoUrl.orEmpty(),
+                                            overview = details?.plot ?: series.plot,
+                                            mediaTypeLabel = "Serie · ${st.addonName}",
+                                            qualityLabels = labels,
+                                            qualityUrls = urls,
+                                            imdbId = details?.imdbId.orEmpty(),
+                                            contentType = "series"
+                                        )
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (idx == 0) "★ $label" else label,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (rowFocused || idx == 0) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }

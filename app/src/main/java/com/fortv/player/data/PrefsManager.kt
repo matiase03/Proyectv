@@ -224,6 +224,41 @@ class PrefsManager(context: Context) {
         prefs.edit().putString("active_profile_id", id).apply()
     }
 
+    fun markSessionActive() {
+        prefs.edit().putLong("last_session_ts", System.currentTimeMillis()).apply()
+    }
+
+    fun isRecentSession(maxAgeMs: Long = 4L * 3600L * 1000L): Boolean {
+        val ts = prefs.getLong("last_session_ts", 0L)
+        return ts > 0L && (System.currentTimeMillis() - ts) in 0..maxAgeMs
+    }
+
+    fun getSearchHistory(): List<String> {
+        val raw = prefs.getString("search_history_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i, "").trim()
+                    if (s.isNotBlank()) add(s)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addSearchHistory(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) return
+        val updated = (listOf(clean) + getSearchHistory().filterNot { it.equals(clean, ignoreCase = true) }).take(8)
+        val arr = JSONArray()
+        updated.forEach { arr.put(it) }
+        prefs.edit().putString("search_history_json", arr.toString()).apply()
+    }
+
+    fun clearSearchHistory() {
+        prefs.edit().remove("search_history_json").apply()
+    }
+
     fun getAddons(): List<AddonSource> {
         val locked = secretAddons()
         val lockedUrls = locked.map { it.manifestUrl.trimEnd('/') }.toSet()

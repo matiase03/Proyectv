@@ -686,7 +686,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val iptvDeferred = async { if (movie.creds.cleanServer == "addons://local") VodDetails() else runCatching { XtreamApi.getVodInfo(movie.creds, movie.streamId) }.getOrDefault(VodDetails()) }
-                val tmdbDeferred = async { runCatching { TmdbApi.enrichMovie(movie.name) }.getOrNull() }
+                val tmdbDeferred = async {
+                    runCatching {
+                        if (movie.creds.cleanServer == "addons://local" && movie.streamId > 0) {
+                            TmdbApi.enrichMovieById(movie.streamId) ?: TmdbApi.enrichMovie(movie.name)
+                        } else {
+                            TmdbApi.enrichMovie(movie.name)
+                        }
+                    }.getOrNull()
+                }
                 val iptv = iptvDeferred.await()
                 val tmdb = tmdbDeferred.await()
                 val merged = if (tmdb != null) {
@@ -735,7 +743,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val iptvDeferred = async { XtreamApi.getSeriesInfo(series.creds, series.seriesId) }
-                val tmdbDeferred = async { runCatching { TmdbApi.enrichSeries(series.name, series.releaseDate) }.getOrNull() }
+                val tmdbDeferred = async {
+                    runCatching {
+                        if (series.creds.cleanServer == "addons://local" && series.seriesId > 0) {
+                            TmdbApi.enrichSeriesById(series.seriesId) ?: TmdbApi.enrichSeries(series.name, series.releaseDate)
+                        } else {
+                            TmdbApi.enrichSeries(series.name, series.releaseDate)
+                        }
+                    }.getOrNull()
+                }
                 val iptv = iptvDeferred.await()
                 val tmdb = tmdbDeferred.await()
                 val merged = if (tmdb != null) {

@@ -75,6 +75,28 @@ object TmdbApi {
         }.getOrNull()
     }
 
+    suspend fun enrichMovieById(tmdbId: Int): TmdbEnrichment? = withContext(Dispatchers.IO) {
+        if (!isEnabled || tmdbId <= 0) return@withContext null
+        val cacheKey = "movie_id:$tmdbId"
+        cache[cacheKey]?.let { return@withContext it.takeIf { e -> e.tmdbId > 0 } }
+        val detail = fetchTmdbJson("/movie/$tmdbId?language=es-MX&append_to_response=credits,videos,images,external_ids&include_image_language=es,en,null")
+            ?: return@withContext null
+        val enriched = parseEnrichment(detail, isMovie = true)
+        cache[cacheKey] = enriched
+        enriched
+    }
+
+    suspend fun enrichSeriesById(tmdbId: Int): TmdbEnrichment? = withContext(Dispatchers.IO) {
+        if (!isEnabled || tmdbId <= 0) return@withContext null
+        val cacheKey = "tv_id:$tmdbId"
+        cache[cacheKey]?.let { return@withContext it.takeIf { e -> e.tmdbId > 0 } }
+        val detail = fetchTmdbJson("/tv/$tmdbId?language=es-MX&append_to_response=credits,videos,images,external_ids&include_image_language=es,en,null")
+            ?: return@withContext null
+        val enriched = parseEnrichment(detail, isMovie = false)
+        cache[cacheKey] = enriched
+        enriched
+    }
+
     suspend fun enrichMovie(rawTitle: String, fallbackYear: String = ""): TmdbEnrichment? = withContext(Dispatchers.IO) {
         if (!isEnabled) return@withContext null
         val (cleanTitle, year) = extractQueryAndYear(rawTitle, fallbackYear)
