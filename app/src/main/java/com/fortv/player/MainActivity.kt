@@ -3476,6 +3476,36 @@ fun AccountScreen(
     var checkingHealth by remember { mutableStateOf(false) }
     var addonsList by remember { mutableStateOf(PrefsManager(ctx).getAddons()) }
     var showAddAddonDialog by remember { mutableStateOf(false) }
+    val prefsMgr = remember(ctx) { PrefsManager(ctx) }
+    var torboxKey by remember { mutableStateOf(prefsMgr.getTorBoxApiKey()) }
+    var torboxStatus by remember { mutableStateOf<String?>(null) }
+    var showTorBoxKeyDialog by remember { mutableStateOf(false) }
+    var torboxKeyInput by remember { mutableStateOf("") }
+    var showTorBoxCloudDialog by remember { mutableStateOf(false) }
+    var showAddMagnetDialog by remember { mutableStateOf(false) }
+    var magnetInput by remember { mutableStateOf("") }
+    var torboxBusy by remember { mutableStateOf(false) }
+    var torboxTorrents by remember { mutableStateOf<List<com.fortv.player.data.TorBoxTorrent>>(emptyList()) }
+    var torboxCloudMsg by remember { mutableStateOf<String?>(null) }
+
+    fun refreshTorBoxCloud() {
+        if (torboxKey.isBlank()) {
+            torboxCloudMsg = "Cargá primero tu API key de TorBox."
+            return
+        }
+        torboxBusy = true
+        torboxCloudMsg = "Cargando tu nube TorBox..."
+        updScope.launch {
+            val res = com.fortv.player.data.TorBoxClient.listMyTorrents(torboxKey)
+            res.onSuccess { list ->
+                torboxTorrents = list
+                torboxCloudMsg = if (list.isEmpty()) "Tu nube está vacía. Pegá un magnet acá o en torbox.app." else null
+            }.onFailure { err ->
+                torboxCloudMsg = err.message ?: "No se pudo conectar con TorBox"
+            }
+            torboxBusy = false
+        }
+    }
 
     fun runHealthCheck() {
         if (checkingHealth || state.connectedServers.isEmpty()) return
@@ -3635,6 +3665,293 @@ fun AccountScreen(
             modifier = Modifier.fillMaxWidth(),
             onClick = { showAddAddonDialog = true }
         )
+
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF171024))
+                .border(1.dp, if (torboxKey.isNotBlank()) DoradoCalido.copy(alpha = 0.45f) else Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("TorBox (Nube personal)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(
+                when {
+                    torboxStatus != null -> torboxStatus!!
+                    torboxKey.isNotBlank() -> "API key guardada de forma cifrada en este dispositivo."
+                    else -> "Opcional: pegá tu API key para ver tu nube o reproducir tus propios magnets."
+                },
+                color = if (torboxKey.isNotBlank()) DoradoCalido else Color.LightGray,
+                fontSize = 12.sp
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvActionButton(
+                    text = if (torboxKey.isNotBlank()) "Cambiar key" else "Configurar key",
+                    icon = Icons.Default.VpnKey,
+                    containerColor = Color(0xFF231636),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        torboxKeyInput = torboxKey
+                        showTorBoxKeyDialog = true
+                    }
+                )
+                TvActionButton(
+                    text = "Mi nube",
+                    icon = Icons.Default.Cloud,
+                    containerColor = if (torboxKey.isNotBlank()) VioletaOscuro else Color(0xFF27272A),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        showTorBoxCloudDialog = true
+                        refreshTorBoxCloud()
+                    }
+                )
+            }
+        }
+
+        if (showTorBoxKeyDialog) {
+            AlertDialog(
+                onDismissRequest = { showTorBoxKeyDialog = false },
+                containerColor = Color(0xF0120B1C),
+                title = { Text("API key de TorBox", color = Color.White, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Se guarda cifrada localmente (Android Keystore). No se sube a GitHub ni al APK.",
+                            color = Color.LightGray,
+                            fontSize = 12.sp
+                        )
+                        OutlinedTextField(
+                            value = torboxKeyInput,
+                            onValueChange = { torboxKeyInput = it },
+                            singleLine = true,
+                            label = { Text("API key") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val cleaned = torboxKeyInput.trim()
+                        if (cleaned.isBlank()) {
+                            prefsMgr.clearTorBoxApiKey()
+                            torboxKey = ""
+                            torboxStatus = "Key eliminada"
+                            showTorBoxKeyDialog = false
+                        } else {
+                            val ok = prefsMgr.saveTorBoxApiKey(cleaned)
+                            if (ok) {
+                                torboxKey = cleaned
+                                torboxStatus = "Validando cuenta..."
+                                showTorBoxKeyDialog = false
+                                updScope.launch {
+                                    com.fortv.player.data.TorBoxClient.checkAccount(cleaned)
+                                        .onSuccess { info ->
+                                            torboxStatus = "Conectado · ${info.planName} (${info.email})"
+                                        }
+                                        .onFailure { err ->
+                                            torboxStatus = "Error: ${err.message ?: "key inválida"}"
+                                        }
+                                }
+                            } else {
+                                torboxStatus = "No se pudo cifrar la key en este dispositivo"
+                                showTorBoxKeyDialog = false
+                            }
+                        }
+                    }) {
+                        Text("Guardar y probar", color = DoradoCalido)
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (torboxKey.isNotBlank()) {
+                            TextButton(onClick = {
+                                prefsMgr.clearTorBoxApiKey()
+                                torboxKey = ""
+                                torboxTorrents = emptyList()
+                                torboxStatus = "Key eliminada"
+                                showTorBoxKeyDialog = false
+                            }) {
+                                Text("Borrar", color = Color(0xFFF87171))
+                            }
+                        }
+                        TextButton(onClick = { showTorBoxKeyDialog = false }) {
+                            Text("Cancelar", color = Color.LightGray)
+                        }
+                    }
+                }
+            )
+        }
+
+        if (showTorBoxCloudDialog) {
+            AlertDialog(
+                onDismissRequest = { showTorBoxCloudDialog = false },
+                containerColor = Color(0xF0120B1C),
+                title = { Text("Mi nube TorBox", color = Color.White, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TvChip(
+                                text = if (torboxBusy) "Cargando..." else "Actualizar",
+                                selected = false,
+                                onClick = { if (!torboxBusy) refreshTorBoxCloud() }
+                            )
+                            TvChip(
+                                text = "Pegar magnet",
+                                selected = true,
+                                onClick = {
+                                    magnetInput = ""
+                                    showAddMagnetDialog = true
+                                }
+                            )
+                        }
+                        if (torboxCloudMsg != null) {
+                            Text(torboxCloudMsg!!, color = Color.LightGray, fontSize = 12.sp)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            torboxTorrents.forEach { t ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF1F1630))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        t.name,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val pct = (t.progress * 100).toInt().coerceIn(0, 100)
+                                    val sizeTxt = com.fortv.player.data.TorBoxClient.formatSize(t.sizeBytes)
+                                    Text(
+                                        if (t.ready) "Listo · $sizeTxt" else "${t.state} ($pct%) · $sizeTxt",
+                                        color = if (t.ready) DoradoCalido else Color.LightGray,
+                                        fontSize = 11.sp
+                                    )
+                                    if (t.ready && t.files.isNotEmpty()) {
+                                        t.files.take(6).forEach { vf ->
+                                            val fSize = com.fortv.player.data.TorBoxClient.formatSize(vf.sizeBytes)
+                                            TvChip(
+                                                text = "▶ ${vf.name.take(36)}${if (fSize.isNotBlank()) " ($fSize)" else ""}",
+                                                selected = false,
+                                                onClick = {
+                                                    torboxBusy = true
+                                                    torboxCloudMsg = "Obteniendo enlace..."
+                                                    updScope.launch {
+                                                        com.fortv.player.data.TorBoxClient.requestDownloadUrl(torboxKey, t.id, vf.id)
+                                                            .onSuccess { playUrl ->
+                                                                torboxCloudMsg = null
+                                                                showTorBoxCloudDialog = false
+                                                                PlayerActivity.launch(
+                                                                    ctx,
+                                                                    vf.name.substringBeforeLast('.'),
+                                                                    playUrl,
+                                                                    historyKey = "torbox_${t.id}_${vf.id}",
+                                                                    mediaTypeLabel = "TorBox · Nube"
+                                                                )
+                                                            }
+                                                            .onFailure { err ->
+                                                                torboxCloudMsg = err.message ?: "No se pudo abrir"
+                                                            }
+                                                        torboxBusy = false
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = {
+                                            torboxBusy = true
+                                            updScope.launch {
+                                                com.fortv.player.data.TorBoxClient.deleteTorrent(torboxKey, t.id)
+                                                    .onSuccess { refreshTorBoxCloud() }
+                                                    .onFailure { err ->
+                                                        torboxCloudMsg = err.message ?: "No se pudo borrar"
+                                                        torboxBusy = false
+                                                    }
+                                            }
+                                        }) {
+                                            Text("Quitar", color = Color(0xFFF87171), fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showTorBoxCloudDialog = false }) {
+                        Text("Cerrar", color = DoradoCalido)
+                    }
+                }
+            )
+        }
+
+        if (showAddMagnetDialog) {
+            AlertDialog(
+                onDismissRequest = { showAddMagnetDialog = false },
+                containerColor = Color(0xF0120B1C),
+                title = { Text("Agregar magnet a TorBox", color = Color.White, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "En la tele te conviene pegarlo desde torbox.app en el celu y tocar Actualizar. Acá podés pegar directo en el teléfono.",
+                            color = Color.LightGray,
+                            fontSize = 12.sp
+                        )
+                        OutlinedTextField(
+                            value = magnetInput,
+                            onValueChange = { magnetInput = it },
+                            label = { Text("magnet:?xt=...") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val mag = magnetInput.trim()
+                        showAddMagnetDialog = false
+                        torboxBusy = true
+                        torboxCloudMsg = "Enviando magnet a TorBox..."
+                        updScope.launch {
+                            com.fortv.player.data.TorBoxClient.addMagnet(torboxKey, mag)
+                                .onSuccess { msg ->
+                                    torboxCloudMsg = msg
+                                    refreshTorBoxCloud()
+                                }
+                                .onFailure { err ->
+                                    torboxCloudMsg = err.message ?: "No se pudo agregar"
+                                    torboxBusy = false
+                                }
+                        }
+                    }) {
+                        Text("Agregar", color = DoradoCalido)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddMagnetDialog = false }) {
+                        Text("Cancelar", color = Color.LightGray)
+                    }
+                }
+            )
+        }
 
         TvActionButton(
             text = if (checkingHealth) "Midiendo servidores..." else "Probar salud de servidores",

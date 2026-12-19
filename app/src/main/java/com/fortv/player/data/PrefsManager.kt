@@ -259,6 +259,70 @@ class PrefsManager(context: Context) {
         prefs.edit().remove("search_history_json").apply()
     }
 
+    private fun torboxSecretKey(): javax.crypto.SecretKey? = runCatching {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "sabri_torbox_key_v1"
+        val existing = ks.getEntry(alias, null) as? java.security.KeyStore.SecretKeyEntry
+        if (existing != null) return@runCatching existing.secretKey
+        val gen = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore"
+        )
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                alias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+        gen.generateKey()
+    }.getOrNull()
+
+    fun saveTorBoxApiKey(apiKey: String): Boolean {
+        val clean = apiKey.trim()
+        if (clean.isBlank()) {
+            clearTorBoxApiKey()
+            return true
+        }
+        val key = torboxSecretKey() ?: return false
+        return runCatching {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            val iv = android.util.Base64.encodeToString(cipher.iv, android.util.Base64.NO_WRAP)
+            val enc = android.util.Base64.encodeToString(
+                cipher.doFinal(clean.toByteArray(Charsets.UTF_8)),
+                android.util.Base64.NO_WRAP
+            )
+            prefs.edit().putString("torbox_api_key_enc", "$iv:$enc").apply()
+            true
+        }.getOrDefault(false)
+    }
+
+    fun getTorBoxApiKey(): String {
+        val raw = prefs.getString("torbox_api_key_enc", null) ?: return ""
+        val parts = raw.split(":", limit = 2)
+        if (parts.size != 2) return ""
+        val key = torboxSecretKey() ?: return ""
+        return runCatching {
+            val iv = android.util.Base64.decode(parts[0], android.util.Base64.NO_WRAP)
+            val enc = android.util.Base64.decode(parts[1], android.util.Base64.NO_WRAP)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                key,
+                javax.crypto.spec.GCMParameterSpec(128, iv)
+            )
+            String(cipher.doFinal(enc), Charsets.UTF_8).trim()
+        }.getOrDefault("")
+    }
+
+    fun clearTorBoxApiKey() {
+        prefs.edit().remove("torbox_api_key_enc").apply()
+    }
+
     fun getAddons(): List<AddonSource> {
         val locked = secretAddons()
         val lockedUrls = locked.map { it.manifestUrl.trimEnd('/') }.toSet()
