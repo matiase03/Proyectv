@@ -52,6 +52,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.animation.fadeIn
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -341,6 +343,14 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         }
     }
 
+    val contextForProfiles = LocalContext.current
+    val prefsForProfiles = remember { PrefsManager(contextForProfiles) }
+    var profiles by remember { mutableStateOf(prefsForProfiles.getProfiles()) }
+    var activeProfileId by remember { mutableStateOf(prefsForProfiles.getActiveProfileId()) }
+    var showProfilePicker by remember { mutableStateOf(true) }
+    var showPorritoAnim by remember { mutableStateOf(false) }
+    val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
+
     val homeListState = rememberLazyListState()
     val liveListState = rememberLazyListState()
     val moviesGridState = rememberLazyGridState()
@@ -379,8 +389,45 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                 onBack = { vm.closeSeries() }
             )
         }
+        showProfilePicker -> {
+            ProfilePickerScreen(
+                profiles = profiles,
+                backdropUrl = state.trendingMovies.firstOrNull()?.iconUrl.orEmpty(),
+                onSelectProfile = { p ->
+                    activeProfileId = p.id
+                    prefsForProfiles.setActiveProfileId(p.id)
+                    showProfilePicker = false
+                    if (p.avatarKey == "porrito") {
+                        showPorritoAnim = true
+                    }
+                },
+                onAddProfile = { name, avatarKey ->
+                    val newId = "p_${System.currentTimeMillis()}"
+                    val updated = profiles + PrefsManager.UserProfile(newId, name.trim(), avatarKey)
+                    profiles = updated
+                    prefsForProfiles.saveProfiles(updated)
+                },
+                onDeleteProfile = { id ->
+                    if (profiles.size > 1) {
+                        val updated = profiles.filterNot { it.id == id }
+                        profiles = updated
+                        prefsForProfiles.saveProfiles(updated)
+                        if (activeProfileId == id) {
+                            activeProfileId = updated.first().id
+                            prefsForProfiles.setActiveProfileId(activeProfileId)
+                        }
+                    }
+                }
+            )
+        }
         else -> {
-            HomeScreen(state = state, vm = vm, scrollStates = scrollStates)
+            HomeScreen(
+                state = state,
+                vm = vm,
+                scrollStates = scrollStates,
+                activeProfile = activeProfile,
+                onOpenProfiles = { showProfilePicker = true }
+            )
         }
     }
     AnimatedVisibility(
@@ -388,6 +435,13 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         exit = fadeOut(animationSpec = tween(420))
     ) {
         SabriIntroOverlay(onFinished = { showIntro = false })
+    }
+    AnimatedVisibility(
+        visible = showPorritoAnim,
+        enter = fadeIn(animationSpec = tween(220)),
+        exit = fadeOut(animationSpec = tween(420))
+    ) {
+        PorritoSplashOverlay(onFinished = { showPorritoAnim = false })
     }
 
     if (!showIntro && availableUpdate != null) {
@@ -671,158 +725,612 @@ fun ChristmasLightsGarland(modifier: Modifier = Modifier) {
 @Composable
 fun TopRightStatusPill(modifier: Modifier = Modifier) {
     var timeText by remember { mutableStateOf("") }
+    var dateText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val fmtTime = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val fmtDate = SimpleDateFormat("EEE, d 'de' MMM", Locale("es", "AR"))
         while (true) {
-            timeText = fmt.format(Date())
+            val now = Date()
+            timeText = fmtTime.format(now)
+            dateText = fmtDate.format(now).replaceFirstChar { it.uppercase() }
             delay(30_000L)
         }
     }
-    Row(
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(NegroViolaceo.copy(alpha = 0.82f))
-            .border(1.dp, VioletaNeon.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x6609060E))
+            .border(0.75.dp, GlassBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalAlignment = Alignment.End
     ) {
-        Icon(Icons.Default.Wifi, contentDescription = null, tint = BlancoNieve, modifier = Modifier.size(15.dp))
-        Text(timeText, color = BlancoNieve, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Icon(Icons.Default.AcUnit, contentDescription = null, tint = DoradoCalido, modifier = Modifier.size(14.dp))
+        Text(
+            timeText,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.5.sp
+        )
+        Text(
+            dateText,
+            color = BlancoNieve.copy(alpha = 0.78f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+fun profileAvatarRes(key: String): Int = when (key) {
+    "cat" -> R.drawable.avatar_cat
+    "dog" -> R.drawable.avatar_dog
+    "ghost" -> R.drawable.avatar_ghost
+    "dragon" -> R.drawable.avatar_dragon
+    "porrito" -> R.drawable.avatar_porrito
+    else -> R.drawable.sabri_avatar
+}
+
+@Composable
+fun ProfileAvatarImage(
+    avatarKey: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    if (avatarKey.startsWith("http://") || avatarKey.startsWith("https://")) {
+        AsyncImage(
+            model = avatarKey,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Image(
+            painter = painterResource(id = profileAvatarRes(avatarKey)),
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+@Composable
+fun PorritoSplashOverlay(onFinished: () -> Unit) {
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, animationSpec = tween(durationMillis = 1550))
+        onFinished()
+    }
+    val p = progress.value
+    // Gentle laugh wiggle + subtle shorten/relax + warm smoke puffs rising
+    val wiggle = kotlin.math.sin(p * Math.PI * 6.0).toFloat() * (1f - p * 0.4f) * 5f
+    val bounceY = -kotlin.math.abs(kotlin.math.sin(p * Math.PI * 5.0)).toFloat() * 8f
+    val shrinkY = 1f - (p * 0.16f)
+    val glowAlpha = (0.35f + 0.45f * kotlin.math.abs(kotlin.math.sin(p * Math.PI * 3.0))).toFloat()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xE807050B)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier.size(220.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    // Floating translucent smoke puffs rising gently
+                    for (i in 0 until 4) {
+                        val phase = ((p * 1.4f + i * 0.25f) % 1f)
+                        val py = size.height * 0.36f - phase * size.height * 0.42f
+                        val px = cx + kotlin.math.sin((phase * 5f + i) * 1.3f) * (18f + phase * 26f)
+                        val rad = 12f + phase * 26f
+                        val a = (1f - phase) * 0.28f
+                        drawCircle(
+                            color = Color(0xFFE8DCF8).copy(alpha = a),
+                            radius = rad,
+                            center = Offset(px, py)
+                        )
+                    }
+                    // Subtle warm ember pulse glow behind avatar
+                    drawCircle(
+                        color = Color(0xFFFF8A3D).copy(alpha = glowAlpha * 0.18f),
+                        radius = size.minDimension * 0.36f,
+                        center = Offset(cx, size.height * 0.48f)
+                    )
+                }
+                Image(
+                    painter = painterResource(id = R.drawable.avatar_porrito),
+                    contentDescription = "Porrito",
+                    modifier = Modifier
+                        .size(148.dp)
+                        .graphicsLayer {
+                            rotationZ = wiggle
+                            translationY = bounceY
+                            scaleX = 1f + p * 0.05f
+                            scaleY = shrinkY
+                        }
+                        .clip(CircleShape)
+                        .border(3.5.dp, DoradoCalido, CircleShape),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Jeje... modo chill activado 😌",
+                color = DoradoCalido,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Relajando el catálogo",
+                color = BlancoNieve.copy(alpha = 0.72f),
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun ProfilePickerScreen(
+    profiles: List<PrefsManager.UserProfile>,
+    backdropUrl: String,
+    onSelectProfile: (PrefsManager.UserProfile) -> Unit,
+    onAddProfile: (String, String) -> Unit,
+    onDeleteProfile: (String) -> Unit
+) {
+    var timeText by remember { mutableStateOf("") }
+    var dateText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val fmtTime = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val fmtDate = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "AR"))
+        while (true) {
+            val now = Date()
+            timeText = fmtTime.format(now)
+            dateText = fmtDate.format(now).replaceFirstChar { it.uppercase() }
+            delay(30_000L)
+        }
+    }
+
+    var showAddDialog by remember { mutableStateOf(false) }
+    var editMode by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var selectedAvatar by remember { mutableStateOf("ghost") }
+    val avatarChoices = listOf(
+        "cat" to "Gatito",
+        "dog" to "Perrito",
+        "ghost" to "Cineasta",
+        "dragon" to "Dragón",
+        "porrito" to "Porrito",
+        "sabri" to "Sabri",
+        "https://api.dicebear.com/9.x/adventurer/png?seed=Luna&size=256&backgroundColor=2e104e" to "Luna",
+        "https://api.dicebear.com/9.x/adventurer/png?seed=Max&size=256&backgroundColor=1e1b4b" to "Max",
+        "https://api.dicebear.com/9.x/adventurer/png?seed=Noa&size=256&backgroundColor=3b0764" to "Noa",
+        "https://api.dicebear.com/9.x/adventurer/png?seed=Leo&size=256&backgroundColor=172554" to "Leo",
+        "https://api.dicebear.com/9.x/bottts/png?seed=Astro&size=256&backgroundColor=2e104e" to "Astro",
+        "https://api.dicebear.com/9.x/bottts/png?seed=Neon&size=256&backgroundColor=0f172a" to "Neon",
+        "https://api.dicebear.com/9.x/bottts/png?seed=Pixel&size=256&backgroundColor=312e81" to "Pixel",
+        "https://api.dicebear.com/9.x/bottts/png?seed=Cosmo&size=256&backgroundColor=4c1d95" to "Cosmo",
+        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Cine&size=256&backgroundColor=2e104e" to "Feliz",
+        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Cool&size=256&backgroundColor=1e293b" to "Cool",
+        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Night&size=256&backgroundColor=3b0764" to "Noche",
+        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Star&size=256&backgroundColor=311042" to "Star",
+        "https://api.dicebear.com/9.x/lorelei/png?seed=Raven&size=256&backgroundColor=1f1033" to "Raven",
+        "https://api.dicebear.com/9.x/lorelei/png?seed=Mila&size=256&backgroundColor=2e104e" to "Mila",
+        "https://api.dicebear.com/9.x/big-smile/png?seed=Milo&size=256&backgroundColor=1e1b4b" to "Milo",
+        "https://api.dicebear.com/9.x/big-smile/png?seed=Kira&size=256&backgroundColor=3b0764" to "Kira",
+        "https://api.dicebear.com/9.x/thumbs/png?seed=Vibe&size=256&backgroundColor=2e104e" to "Vibe",
+        "https://api.dicebear.com/9.x/thumbs/png?seed=Chill&size=256&backgroundColor=0f172a" to "Chill"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NegroProfundo)
+    ) {
+        if (backdropUrl.isNotBlank()) {
+            AsyncImage(
+                model = backdropUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.42f
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xBB07050B),
+                            Color(0x99140B20),
+                            Color(0xEE07050B)
+                        )
+                    )
+                )
+        )
+        SnowfallOverlay(modifier = Modifier.fillMaxSize())
+
+        // Top-left wordmark
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(horizontal = 32.dp, vertical = 26.dp)
+        ) {
+            Text(
+                "Sabri Player",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.6.sp
+            )
+            Text(
+                "TU MUNDO EN UNA PANTALLA",
+                color = DoradoCalido.copy(alpha = 0.9f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp
+            )
+        }
+
+        // Top-right clock + date
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(horizontal = 32.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(timeText, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+            Text(dateText, color = BlancoNieve.copy(alpha = 0.8f), fontSize = 12.sp)
+        }
+
+        // Center picker
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                if (editMode) "Tocá un perfil para borrarlo" else "¿Quién está viendo hoy?",
+                color = Color.White,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Tu próxima historia empieza aquí.",
+                color = BlancoNieve.copy(alpha = 0.78f),
+                fontSize = 14.sp
+            )
+            Spacer(Modifier.height(34.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                profiles.forEach { profile ->
+                    var focused by remember(profile.id) { mutableStateOf(false) }
+                    val sc by animateFloatAsState(if (focused) 1.12f else 1f, tween(160), label = "pfScale")
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .scale(sc)
+                            .onFocusChanged { focused = it.isFocused }
+                            .focusable()
+                            .clickable {
+                                if (editMode) {
+                                    onDeleteProfile(profile.id)
+                                    if (profiles.size <= 2) editMode = false
+                                } else {
+                                    onSelectProfile(profile)
+                                }
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (focused) 4.dp else 2.dp,
+                                    color = when {
+                                        editMode && focused -> Color(0xFFEF4444)
+                                        focused -> DoradoCalido
+                                        else -> Color(0x55FFFFFF)
+                                    },
+                                    shape = CircleShape
+                                )
+                                .background(GlassSurfaceStrong)
+                        ) {
+                            ProfileAvatarImage(
+                                avatarKey = profile.avatarKey,
+                                contentDescription = profile.name,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = if (editMode && profiles.size > 1) "✕ ${profile.name}" else profile.name,
+                            color = if (focused) Color.White else BlancoNieve.copy(alpha = 0.85f),
+                            fontSize = 15.sp,
+                            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+
+                // + Agregar usuario
+                if (profiles.size < 5) {
+                    var addFocused by remember { mutableStateOf(false) }
+                    val sc by animateFloatAsState(if (addFocused) 1.12f else 1f, tween(160), label = "addPf")
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .scale(sc)
+                            .onFocusChanged { addFocused = it.isFocused }
+                            .focusable()
+                            .clickable {
+                                newName = ""
+                                selectedAvatar = "ghost"
+                                showAddDialog = true
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(CircleShape)
+                                .background(if (addFocused) Color(0xAA2E104E) else Color(0x55181124))
+                                .border(
+                                    width = if (addFocused) 3.5.dp else 1.5.dp,
+                                    color = if (addFocused) DoradoCalido else Color(0x66FFFFFF),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("+", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Light)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Agregar
+usuario",
+                            color = if (addFocused) Color.White else BlancoNieve.copy(alpha = 0.85f),
+                            fontSize = 14.sp,
+                            fontWeight = if (addFocused) FontWeight.Bold else FontWeight.Medium,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(34.dp))
+            // Manage profiles pill
+            if (profiles.size > 1) {
+                var manageFocused by remember { mutableStateOf(false) }
+                Text(
+                    text = if (editMode) "Listo" else "Administrar perfiles",
+                    color = if (manageFocused) Color.White else BlancoNieve.copy(alpha = 0.8f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .scale(if (manageFocused) 1.07f else 1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (manageFocused) Color(0xCC4C1D95) else Color(0x55160D20))
+                        .border(
+                            width = if (manageFocused) 2.5.dp else 1.dp,
+                            color = if (manageFocused) DoradoCalido else GlassBorder,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .onFocusChanged { manageFocused = it.isFocused }
+                        .focusable()
+                        .clickable { editMode = !editMode }
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        // Bottom-left Christmas + Active pill
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 32.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "Feliz Navidad",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xAA0D0914))
+                    .border(1.dp, GlassGoldBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("●", color = Color(0xFF4ADE80), fontSize = 9.sp)
+                Text("Activo", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            containerColor = Color(0xF0120B1C),
+            title = {
+                Text("Nuevo perfil", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { if (it.length <= 16) newName = it },
+                        placeholder = { Text("Nombre (ej. Lucas, Invitado)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Elegí un avatar (${avatarChoices.size})", color = DoradoCalido, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        avatarChoices.chunked(4).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowItems.forEach { (key, label) ->
+                                    val isSel = selectedAvatar == key
+                                    var avFocused by remember(key) { mutableStateOf(false) }
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .scale(if (avFocused) 1.1f else 1f)
+                                            .onFocusChanged { avFocused = it.isFocused }
+                                            .focusable()
+                                            .clickable { selectedAvatar = key }
+                                    ) {
+                                        ProfileAvatarImage(
+                                            avatarKey = key,
+                                            contentDescription = label,
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(CircleShape)
+                                                .border(
+                                                    width = if (avFocused || isSel) 3.dp else 1.dp,
+                                                    color = if (avFocused) DoradoCalido else if (isSel) VioletaNeon else GlassBorder,
+                                                    shape = CircleShape
+                                                )
+                                        )
+                                        Text(label, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                }
+                                repeat(4 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (newName.isNotBlank()) {
+                            onAddProfile(newName.trim(), selectedAvatar)
+                            showAddDialog = false
+                        }
+                    }
+                ) {
+                    Text("Guardar", color = DoradoCalido, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text("Cancelar", color = Color.LightGray)
+                }
+            }
+        )
     }
 }
 
 @Composable
 fun TvSidebarMenu(
     activeTab: HomeTab,
-    onSelectTab: (HomeTab) -> Unit
+    onSelectTab: (HomeTab) -> Unit,
+    activeProfile: PrefsManager.UserProfile,
+    onOpenProfiles: () -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(196.dp)
+            .width(68.dp)
             .fillMaxHeight()
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        Color(0xEE0B0712),
-                        GlassSurfaceStrong,
-                        Color(0xEE09060E)
-                    )
+                    listOf(Color(0xDD07050B), Color(0xCC0F0918), Color(0xDD07050B))
                 )
             )
-            .border(1.dp, GlassBorder)
-            .padding(bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .border(0.75.dp, GlassBorder)
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ChristmasLightsGarland()
-        Column(
+        var avatarFocused by remember { mutableStateOf(false) }
+        ProfileAvatarImage(
+            avatarKey = activeProfile.avatarKey,
+            contentDescription = activeProfile.name,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.sabri_avatar),
-                contentDescription = "Sabri Player",
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(2.dp, Brush.linearGradient(listOf(VioletaNeon, DoradoCalido)), RoundedCornerShape(16.dp)),
-                contentScale = ContentScale.Crop
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Sabri Player",
-                color = BlancoNieve,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp
-            )
-            Text(
-                "Edición Navidad",
-                color = DoradoCalido,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp
-            )
-        }
-        Spacer(Modifier.height(4.dp))
+                .size(44.dp)
+                .scale(if (avatarFocused) 1.12f else 1f)
+                .clip(CircleShape)
+                .border(
+                    width = if (avatarFocused) 3.dp else 1.5.dp,
+                    color = if (avatarFocused) DoradoCalido else GlassGoldBorder,
+                    shape = CircleShape
+                )
+                .onFocusChanged { avatarFocused = it.isFocused }
+                .focusable()
+                .clickable { onOpenProfiles() }
+        )
+        Spacer(Modifier.height(6.dp))
 
         Column(
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             HomeTab.entries.forEach { tab ->
                 var focused by remember { mutableStateOf(false) }
                 val selected = activeTab == tab
-                val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(150), label = "navScale")
-                val bgBrush = when {
-                    focused -> Brush.horizontalGradient(listOf(VioletaPrincipal, VioletaNeon.copy(alpha = 0.85f)))
-                    selected -> Brush.horizontalGradient(listOf(VioletaPrincipal.copy(alpha = 0.35f), VioletaOscuro.copy(alpha = 0.45f)))
-                    else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                }
-                Box(modifier = Modifier.fillMaxWidth().scale(scale)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(bgBrush)
-                            .border(
-                                width = when { focused -> 2.dp; selected -> 1.2.dp; else -> 0.dp },
-                                color = when {
-                                    focused -> VioletaNeon
-                                    selected -> VioletaNeon.copy(alpha = 0.7f)
-                                    else -> Color.Transparent
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .onFocusChanged { focused = it.isFocused }
-                            .clickable { onSelectTab(tab) }
-                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = tabIcon(tab),
-                            contentDescription = tab.label,
-                            tint = if (focused || selected) BlancoNieve else Color(0xFFA79BB8),
-                            modifier = Modifier.size(21.dp)
+                val scale by animateFloatAsState(if (focused) 1.14f else 1f, tween(140), label = "navIconScale")
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .scale(scale)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            when {
+                                focused -> Brush.linearGradient(listOf(VioletaNeon, VioletaPrincipal))
+                                selected -> Brush.linearGradient(listOf(VioletaPrincipal.copy(alpha = 0.55f), VioletaOscuro.copy(alpha = 0.7f)))
+                                else -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            tab.label,
-                            color = if (focused || selected) BlancoNieve else Color(0xFFD0C5E0),
-                            fontSize = 14.sp,
-                            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
+                        .border(
+                            width = if (focused) 2.5.dp else if (selected) 1.dp else 0.dp,
+                            color = when {
+                                focused -> DoradoCalido
+                                selected -> VioletaNeon.copy(alpha = 0.7f)
+                                else -> Color.Transparent
+                            },
+                            shape = RoundedCornerShape(14.dp)
                         )
-                    }
-                    if (selected || focused) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = 10.dp)
-                                .width(28.dp)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                                .background(BlancoNieve.copy(alpha = 0.85f))
-                        )
-                    }
+                        .onFocusChanged { focused = it.isFocused }
+                        .focusable()
+                        .clickable { onSelectTab(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = tabIcon(tab),
+                        contentDescription = tab.label,
+                        tint = if (focused || selected) Color.White else Color(0xFFA79BB8),
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(Icons.Default.AcUnit, contentDescription = null, tint = DoradoCalido, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("¡Feliz Navidad!", color = DoradoCalido.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        }
+        Icon(
+            Icons.Default.AcUnit,
+            contentDescription = null,
+            tint = DoradoCalido.copy(alpha = 0.85f),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -882,7 +1390,13 @@ data class AppScrollStates(
 )
 
 @Composable
-fun HomeScreen(state: MainUiState, vm: MainViewModel, scrollStates: AppScrollStates) {
+fun HomeScreen(
+    state: MainUiState,
+    vm: MainViewModel,
+    scrollStates: AppScrollStates,
+    activeProfile: PrefsManager.UserProfile,
+    onOpenProfiles: () -> Unit
+) {
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     if (isWideScreen) {
@@ -895,7 +1409,12 @@ fun HomeScreen(state: MainUiState, vm: MainViewModel, scrollStates: AppScrollSta
                     )
                 )
         ) {
-            TvSidebarMenu(activeTab = state.activeTab, onSelectTab = { vm.selectTab(it) })
+            TvSidebarMenu(
+                activeTab = state.activeTab,
+                onSelectTab = { vm.selectTab(it) },
+                activeProfile = activeProfile,
+                onOpenProfiles = onOpenProfiles
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)

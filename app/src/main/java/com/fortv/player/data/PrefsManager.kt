@@ -172,6 +172,58 @@ class PrefsManager(context: Context) {
         }
     }
 
+    data class UserProfile(
+        val id: String,
+        val name: String,
+        val avatarKey: String
+    )
+
+    fun getProfiles(): List<UserProfile> {
+        val raw = prefs.getString("user_profiles_json", null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val id = o.optString("id", "").trim()
+                        val name = o.optString("name", "").trim()
+                        val avatar = o.optString("avatar", "cat").trim().ifBlank { "cat" }
+                        if (id.isNotBlank() && name.isNotBlank()) {
+                            add(UserProfile(id, name, avatar))
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return listOf(
+            UserProfile("sabri", "Sabri", "cat"),
+            UserProfile("casa", "Casa", "dog")
+        )
+    }
+
+    fun saveProfiles(profiles: List<UserProfile>) {
+        val arr = JSONArray()
+        profiles.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("avatar", p.avatarKey)
+                }
+            )
+        }
+        prefs.edit().putString("user_profiles_json", arr.toString()).apply()
+    }
+
+    fun getActiveProfileId(): String =
+        prefs.getString("active_profile_id", "sabri") ?: "sabri"
+
+    fun setActiveProfileId(id: String) {
+        prefs.edit().putString("active_profile_id", id).apply()
+    }
+
     fun getAddons(): List<AddonSource> {
         val locked = secretAddons()
         val lockedUrls = locked.map { it.manifestUrl.trimEnd('/') }.toSet()
