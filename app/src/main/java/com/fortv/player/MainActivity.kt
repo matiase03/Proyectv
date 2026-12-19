@@ -3798,12 +3798,12 @@ fun AccountScreen(
                     ) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TvChip(
-                                text = if (torboxBusy) "Cargando..." else "Actualizar",
+                                label = if (torboxBusy) "Cargando..." else "Actualizar",
                                 selected = false,
                                 onClick = { if (!torboxBusy) refreshTorBoxCloud() }
                             )
                             TvChip(
-                                text = "Pegar magnet",
+                                label = "Pegar magnet",
                                 selected = true,
                                 onClick = {
                                     magnetInput = ""
@@ -3848,7 +3848,7 @@ fun AccountScreen(
                                         t.files.take(6).forEach { vf ->
                                             val fSize = com.fortv.player.data.TorBoxClient.formatSize(vf.sizeBytes)
                                             TvChip(
-                                                text = "▶ ${vf.name.take(36)}${if (fSize.isNotBlank()) " ($fSize)" else ""}",
+                                                label = "▶ ${vf.name.take(36)}${if (fSize.isNotBlank()) " ($fSize)" else ""}",
                                                 selected = false,
                                                 onClick = {
                                                     torboxBusy = true
