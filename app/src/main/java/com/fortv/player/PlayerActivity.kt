@@ -76,6 +76,11 @@ class PlayerActivity : ComponentActivity() {
     private var fallbackUrls: List<String> = emptyList()
     private var nextEpisodeUrls: MutableList<String> = mutableListOf()
     private var nextEpisodeTitles: MutableList<String> = mutableListOf()
+    private var allEpisodeUrls: List<String> = emptyList()
+    private var allEpisodeTitles: List<String> = emptyList()
+    private var currentEpIndex: Int = 0
+    private var episodesPillBtn: Button? = null
+    private var nextEpPillBtn: Button? = null
     private var historyKey: String = ""
     private var historyTitle: String = ""
     private var historyImage: String = ""
@@ -132,6 +137,9 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_FALLBACK_URL = "extra_fallback_url"
         private const val EXTRA_NEXT_URLS = "extra_next_urls"
         private const val EXTRA_NEXT_TITLES = "extra_next_titles"
+        private const val EXTRA_ALL_EP_URLS = "extra_all_ep_urls"
+        private const val EXTRA_ALL_EP_TITLES = "extra_all_ep_titles"
+        private const val EXTRA_CURRENT_EP_IDX = "extra_current_ep_idx"
         private const val EXTRA_HISTORY_KEY = "extra_history_key"
         private const val EXTRA_IMAGE_URL = "extra_image_url"
         private const val EXTRA_BACKDROP_URL = "extra_backdrop_url"
@@ -183,7 +191,10 @@ class PlayerActivity : ComponentActivity() {
             qualityLabels: List<String> = emptyList(),
             qualityUrls: List<String> = emptyList(),
             imdbId: String = "",
-            contentType: String = "movie"
+            contentType: String = "movie",
+            allEpisodeUrls: List<String> = emptyList(),
+            allEpisodeTitles: List<String> = emptyList(),
+            currentEpIndex: Int = 0
         ) {
             val allFallbacks = ArrayList<String>()
             if (!fallbackUrl.isNullOrBlank()) allFallbacks.add(fallbackUrl)
@@ -205,6 +216,9 @@ class PlayerActivity : ComponentActivity() {
                 putStringArrayListExtra(EXTRA_QUALITY_URLS, ArrayList(qualityUrls))
                 putExtra(EXTRA_IMDB_ID, imdbId)
                 putExtra(EXTRA_CONTENT_TYPE, contentType)
+                putStringArrayListExtra(EXTRA_ALL_EP_URLS, ArrayList(allEpisodeUrls))
+                putStringArrayListExtra(EXTRA_ALL_EP_TITLES, ArrayList(allEpisodeTitles))
+                putExtra(EXTRA_CURRENT_EP_IDX, currentEpIndex)
             }
             context.startActivity(intent)
         }
@@ -252,6 +266,17 @@ class PlayerActivity : ComponentActivity() {
         fallbackUrls = intent.getStringArrayListExtra(EXTRA_FALLBACK_URL) ?: emptyList()
         nextEpisodeUrls = (intent.getStringArrayListExtra(EXTRA_NEXT_URLS) ?: arrayListOf()).toMutableList()
         nextEpisodeTitles = (intent.getStringArrayListExtra(EXTRA_NEXT_TITLES) ?: arrayListOf()).toMutableList()
+        val rawAllUrls = intent.getStringArrayListExtra(EXTRA_ALL_EP_URLS) ?: arrayListOf()
+        val rawAllTitles = intent.getStringArrayListExtra(EXTRA_ALL_EP_TITLES) ?: arrayListOf()
+        if (rawAllUrls.isNotEmpty()) {
+            allEpisodeUrls = rawAllUrls
+            allEpisodeTitles = rawAllTitles
+            currentEpIndex = intent.getIntExtra(EXTRA_CURRENT_EP_IDX, 0).coerceIn(0, rawAllUrls.lastIndex)
+        } else if (nextEpisodeUrls.isNotEmpty()) {
+            allEpisodeUrls = listOf(primaryUrl) + nextEpisodeUrls
+            allEpisodeTitles = listOf(historyTitle) + nextEpisodeTitles
+            currentEpIndex = 0
+        }
         historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY) ?: ""
         historyTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
         historyImage = intent.getStringExtra(EXTRA_IMAGE_URL) ?: ""
@@ -301,9 +326,114 @@ class PlayerActivity : ComponentActivity() {
         introStatusText.text = "Cargando siguiente episodio..."
         introOverlay.alpha = 1f
         introOverlay.visibility = View.VISIBLE
+        if (allEpisodeUrls.isNotEmpty() && currentEpIndex + 1 < allEpisodeUrls.size) {
+            currentEpIndex += 1
+        }
         nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        episodesPillBtn?.visibility = if (allEpisodeUrls.size > 1) View.VISIBLE else View.GONE
         releasePlayer()
         initPlayer(primaryUrl)
+    }
+
+    private fun playEpisodeAt(idx: Int) {
+        if (idx !in allEpisodeUrls.indices) return
+        mainHandler.removeCallbacks(nextCountdownRunnable)
+        nextBanner.visibility = View.GONE
+        currentEpIndex = idx
+        primaryUrl = allEpisodeUrls[idx]
+        historyTitle = allEpisodeTitles.getOrElse(idx) { "Episodio ${idx + 1}" }
+        titleText.text = historyTitle
+        nextEpisodeUrls = if (idx + 1 < allEpisodeUrls.size) allEpisodeUrls.subList(idx + 1, allEpisodeUrls.size).toMutableList() else mutableListOf()
+        nextEpisodeTitles = if (idx + 1 < allEpisodeTitles.size) allEpisodeTitles.subList(idx + 1, allEpisodeTitles.size).toMutableList() else mutableListOf()
+        startPositionMs = 0L
+        fallbackIndex = 0
+        fallbackUrls = emptyList()
+        hasRenderedFirstFrame = false
+        introStatusText.text = "Cargando $historyTitle..."
+        introOverlay.alpha = 1f
+        introOverlay.visibility = View.VISIBLE
+        nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        releasePlayer()
+        initPlayer(primaryUrl)
+    }
+
+    private fun showEpisodesDialog() {
+        if (allEpisodeUrls.size <= 1) return
+        val dialog = AlertDialog.Builder(this).create()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0xF5160D20.toInt())
+                setStroke(dp(1), 0x88B94AFF.toInt())
+            }
+        }
+        container.addView(TextView(this).apply {
+            text = "Episodios (${allEpisodeUrls.size})"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(10))
+        })
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var firstFocus: View? = null
+        allEpisodeUrls.forEachIndexed { idx, _ ->
+            val label = allEpisodeTitles.getOrElse(idx) { "Episodio ${idx + 1}" }
+            val isCurrent = idx == currentEpIndex
+            val itemView = TextView(this).apply {
+                text = if (isCurrent) "▶  $label" else label
+                setTextColor(if (isCurrent) 0xFFE6BD70.toInt() else Color.WHITE)
+                textSize = 13f
+                typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                background = focusDrawable(
+                    normalBg = if (isCurrent) 0xFF35105B.toInt() else 0xFF231636.toInt(),
+                    normalStroke = if (isCurrent) 0xFFE6BD70.toInt() else 0x33FFFFFF,
+                    radiusDp = 10
+                )
+                setOnClickListener {
+                    dialog.dismiss()
+                    if (idx != currentEpIndex) playEpisodeAt(idx)
+                }
+            }
+            if (isCurrent || firstFocus == null) firstFocus = itemView
+            listBox.addView(itemView)
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(290)
+            )
+            addView(listBox)
+        }
+        container.addView(scroll)
+        container.addView(Button(this).apply {
+            text = "Cerrar"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = focusDrawable(0xFF2B1B40.toInt(), 0x55FFFFFF, radiusDp = 10)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+                gravity = Gravity.END
+            }
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.setView(container)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        firstFocus?.requestFocus()
     }
 
     private fun formatLanguageName(rawLang: String?, rawLabel: String?): String {
@@ -1181,10 +1311,18 @@ class PlayerActivity : ComponentActivity() {
                 player?.playbackParameters = PlaybackParameters(playbackSpeed)
                 speedBtn.text = if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"
             }
+            val epListBtn = makePill("Episodios") { showEpisodesDialog() }
+            if (allEpisodeUrls.size <= 1) epListBtn.visibility = View.GONE
+            episodesPillBtn = epListBtn
+            val nextPill = makePill("Siguiente") { playNextEpisode() }
+            if (nextEpisodeUrls.isEmpty()) nextPill.visibility = View.GONE
+            nextEpPillBtn = nextPill
             basicControls.addView(speedBtn, 0)
             basicControls.addView(scaleBtn, 0)
             basicControls.addView(qualityBtn, 0)
             basicControls.addView(trackBtn, 0)
+            basicControls.addView(epListBtn, 0)
+            basicControls.addView(nextPill, 0)
         } else {
             val bar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL

@@ -3218,7 +3218,10 @@ fun SeriesDetailScreen(
                                             backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
                                             logoUrl = details?.logoUrl.orEmpty(),
                                             overview = plot,
-                                            mediaTypeLabel = "Serie"
+                                            mediaTypeLabel = "Serie",
+                                            allEpisodeUrls = episodes.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
+                                            allEpisodeTitles = episodes.map { "${series.name} - T${it.season}E${it.episodeNum}" },
+                                            currentEpIndex = idx
                                         )
                                     }
                                     .padding(6.dp),
