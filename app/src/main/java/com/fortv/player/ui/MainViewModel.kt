@@ -78,6 +78,7 @@ data class MainUiState(
     val globalSearchMovies: List<VodMovie> = emptyList(),
     val globalSearchSeries: List<SeriesItem> = emptyList(),
     val isSearchingGlobal: Boolean = false,
+    val isLoadingMore: Boolean = false,
     val searchFilter: String = "ALL"
 )
 
@@ -88,6 +89,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var filterJob: Job? = null
     private var globalSearchJob: Job? = null
     private var loadJob: Job? = null
+    private val movieCategoryPages = HashMap<String, Int>()
+    private val seriesCategoryPages = HashMap<String, Int>()
+    private val exhaustedMovieCats = HashSet<String>()
+    private val exhaustedSeriesCats = HashSet<String>()
+    private var loadMoreJob: Job? = null
 
     init {
         _uiState.value = _uiState.value.copy(
@@ -433,6 +439,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     snap.liveCategories, snap.liveChannels
                 )
             }
+        }
+    }
+
+    fun loadMoreMovies() {
+        val state = _uiState.value
+        if (state.isLoadingMore || state.searchQuery.isNotBlank() || loadMoreJob?.isActive == true) return
+        val catId = if (state.selectedCategoryKey == "ALL") {
+            "tmdb_pop"
+        } else {
+            state.selectedCategoryKey.substringAfter("_", "")
+        }
+        if (catId.isBlank() || catId in exhaustedMovieCats) return
+        val nextPage = (movieCategoryPages[catId] ?: 1) + 1
+        if (nextPage > 20) {
+            exhaustedMovieCats.add(catId)
+            return
+        }
+        loadMoreJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingMore = true)
+            val fetched = TmdbApi.fetchMovieCategoryPage(catId, nextPage)
+            movieCategoryPages[catId] = nextPage
+            if (fetched.isEmpty()) {
+                exhaustedMovieCats.add(catId)
+                _uiState.value = _uiState.value.copy(isLoadingMore = false)
+                return@launch
+            }
+            val current = _uiState.value.vodMovies
+            val byId = LinkedHashMap<Int, VodMovie>(current.size + fetched.size)
+            for (m in current) byId[m.streamId] = m
+            for (m in fetched) {
+                val existing = byId[m.streamId]
+                if (existing != null) {
+                    byId[m.streamId] = existing.copy(allCategoryKeys = existing.allCategoryKeys + m.allCategoryKeys)
+                } else {
+                    byId[m.streamId] = m
+                }
+            }
+            val merged = byId.values.toList()
+            _uiState.value = _uiState.value.copy(vodMovies = merged, isLoadingMore = false)
+            scheduleFilter(immediate = true)
+        }
+    }
+
+    fun loadMoreSeries() {
+        val state = _uiState.value
+        if (state.isLoadingMore || state.searchQuery.isNotBlank() || loadMoreJob?.isActive == true) return
+        val catId = if (state.selectedCategoryKey == "ALL") {
+            "tmdb_tv_pop"
+        } else {
+            state.selectedCategoryKey.substringAfter("_", "")
+        }
+        if (catId.isBlank() || catId in exhaustedSeriesCats) return
+        val nextPage = (seriesCategoryPages[catId] ?: 1) + 1
+        if (nextPage > 20) {
+            exhaustedSeriesCats.add(catId)
+            return
+        }
+        loadMoreJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingMore = true)
+            val fetched = TmdbApi.fetchSeriesCategoryPage(catId, nextPage)
+            seriesCategoryPages[catId] = nextPage
+            if (fetched.isEmpty()) {
+                exhaustedSeriesCats.add(catId)
+                _uiState.value = _uiState.value.copy(isLoadingMore = false)
+                return@launch
+            }
+            val current = _uiState.value.seriesList
+            val byId = LinkedHashMap<Int, SeriesItem>(current.size + fetched.size)
+            for (s in current) byId[s.seriesId] = s
+            for (s in fetched) {
+                val existing = byId[s.seriesId]
+                if (existing != null) {
+                    byId[s.seriesId] = existing.copy(allCategoryKeys = existing.allCategoryKeys + s.allCategoryKeys)
+                } else {
+                    byId[s.seriesId] = s
+                }
+            }
+            val merged = byId.values.toList()
+            _uiState.value = _uiState.value.copy(seriesList = merged, isLoadingMore = false)
+            scheduleFilter(immediate = true)
         }
     }
 

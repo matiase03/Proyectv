@@ -45,8 +45,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -874,7 +877,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (state.activeTab != HomeTab.ACCOUNT && state.activeTab != HomeTab.HOME) {
+        if (state.activeTab == HomeTab.LIVE || state.activeTab == HomeTab.SEARCH) {
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = { vm.setSearch(it) },
@@ -987,58 +990,184 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel) {
                 }
 
                 HomeTab.MOVIES -> {
-                    Column(Modifier.padding(horizontal = 14.dp)) {
-                        if (state.popularActors.isNotEmpty() && state.searchQuery.isBlank()) {
-                            PopularActorsRow(
-                                actors = state.popularActors,
-                                onActorClick = { vm.setSearch(it.name) }
+                    val gridState = rememberLazyGridState()
+                    LaunchedEffect(gridState, state.selectedCategoryKey, state.filteredVodMovies.size, state.searchQuery) {
+                        snapshotFlow {
+                            val layout = gridState.layoutInfo
+                            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            last to layout.totalItemsCount
+                        }.collect { (last, total) ->
+                            if (total > 0 && last >= total - 8 && state.searchQuery.isBlank()) {
+                                vm.loadMoreMovies()
+                            }
+                        }
+                    }
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = 120.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
+                    ) {
+                        item(key = "movies_search", span = { GridItemSpan(maxLineSpan) }) {
+                            OutlinedTextField(
+                                value = state.searchQuery,
+                                onValueChange = { vm.setSearch(it) },
+                                placeholder = { Text("Buscar películas...") },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    if (state.searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { vm.setSearch("") }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Limpiar")
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
-                        CategoryBar(
-                            categories = state.vodCategories,
-                            selectedKey = state.selectedCategoryKey,
-                            onSelect = { vm.setCategory(it) }
-                        )
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 120.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
-                        ) {
-                            items(state.filteredVodMovies, key = { it.uniqueKey }) { movie ->
-                                PosterCard(
-                                    title = movie.name,
-                                    imageUrl = movie.iconUrl,
-                                    rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
-                                    onClick = { vm.openMovie(movie) }
+                        if (state.popularActors.isNotEmpty() && state.searchQuery.isBlank()) {
+                            item(key = "movies_actors", span = { GridItemSpan(maxLineSpan) }) {
+                                PopularActorsRow(
+                                    actors = state.popularActors,
+                                    onActorClick = { vm.setSearch(it.name) }
                                 )
+                            }
+                        }
+                        item(key = "movies_sort", span = { GridItemSpan(maxLineSpan) }) {
+                            SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
+                        }
+                        item(key = "movies_cats", span = { GridItemSpan(maxLineSpan) }) {
+                            CategoryBar(
+                                categories = state.vodCategories,
+                                selectedKey = state.selectedCategoryKey,
+                                onSelect = { vm.setCategory(it) }
+                            )
+                        }
+                        items(state.filteredVodMovies, key = { it.uniqueKey }) { movie ->
+                            PosterCard(
+                                title = movie.name,
+                                imageUrl = movie.iconUrl,
+                                rating = movie.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else movie.rating },
+                                onClick = { vm.openMovie(movie) }
+                            )
+                        }
+                        if (state.searchQuery.isBlank() && state.filteredVodMovies.isNotEmpty()) {
+                            item(key = "movies_load_more", span = { GridItemSpan(maxLineSpan) }) {
+                                var btnFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (state.isLoadingMore) "Cargando más películas..." else "Cargar más películas",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .scale(if (btnFocused) 1.06f else 1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (btnFocused) Color(0xFF4C1D95) else Color(0xFF231636))
+                                            .border(
+                                                width = if (btnFocused) 3.dp else 1.dp,
+                                                color = if (btnFocused) DoradoCalido else Color(0x44FFFFFF),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .onFocusChanged { btnFocused = it.isFocused }
+                                            .focusable()
+                                            .clickable { vm.loadMoreMovies() }
+                                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
                 HomeTab.SERIES -> {
-                    Column(Modifier.padding(horizontal = 14.dp)) {
-                        SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
-                        CategoryBar(
-                            categories = state.seriesCategories,
-                            selectedKey = state.selectedCategoryKey,
-                            onSelect = { vm.setCategory(it) }
-                        )
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 120.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
-                        ) {
-                            items(state.filteredSeriesList, key = { it.uniqueKey }) { series ->
-                                PosterCard(
-                                    title = series.name,
-                                    imageUrl = series.coverUrl,
-                                    rating = series.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else series.rating },
-                                    onClick = { vm.openSeries(series) }
-                                )
+                    val gridState = rememberLazyGridState()
+                    LaunchedEffect(gridState, state.selectedCategoryKey, state.filteredSeriesList.size, state.searchQuery) {
+                        snapshotFlow {
+                            val layout = gridState.layoutInfo
+                            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            last to layout.totalItemsCount
+                        }.collect { (last, total) ->
+                            if (total > 0 && last >= total - 8 && state.searchQuery.isBlank()) {
+                                vm.loadMoreSeries()
+                            }
+                        }
+                    }
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = 120.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
+                    ) {
+                        item(key = "series_search", span = { GridItemSpan(maxLineSpan) }) {
+                            OutlinedTextField(
+                                value = state.searchQuery,
+                                onValueChange = { vm.setSearch(it) },
+                                placeholder = { Text("Buscar series...") },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    if (state.searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { vm.setSearch("") }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Limpiar")
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        item(key = "series_sort", span = { GridItemSpan(maxLineSpan) }) {
+                            SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
+                        }
+                        item(key = "series_cats", span = { GridItemSpan(maxLineSpan) }) {
+                            CategoryBar(
+                                categories = state.seriesCategories,
+                                selectedKey = state.selectedCategoryKey,
+                                onSelect = { vm.setCategory(it) }
+                            )
+                        }
+                        items(state.filteredSeriesList, key = { it.uniqueKey }) { series ->
+                            PosterCard(
+                                title = series.name,
+                                imageUrl = series.coverUrl,
+                                rating = series.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else series.rating },
+                                onClick = { vm.openSeries(series) }
+                            )
+                        }
+                        if (state.searchQuery.isBlank() && state.filteredSeriesList.isNotEmpty()) {
+                            item(key = "series_load_more", span = { GridItemSpan(maxLineSpan) }) {
+                                var btnFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (state.isLoadingMore) "Cargando más series..." else "Cargar más series",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .scale(if (btnFocused) 1.06f else 1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (btnFocused) Color(0xFF4C1D95) else Color(0xFF231636))
+                                            .border(
+                                                width = if (btnFocused) 3.dp else 1.dp,
+                                                color = if (btnFocused) DoradoCalido else Color(0x44FFFFFF),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .onFocusChanged { btnFocused = it.isFocused }
+                                            .focusable()
+                                            .clickable { vm.loadMoreSeries() }
+                                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1084,15 +1213,25 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
         }
         if (actionLabel != null && onAction != null) {
+            var actionFocused by remember(title, actionLabel) { mutableStateOf(false) }
             Text(
-                actionLabel,
-                color = RoseGold,
+                text = if (actionLabel.equals("Mezclar", ignoreCase = true)) "🔀 $actionLabel" else actionLabel,
+                color = if (actionFocused) Color.White else RoseGold,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (actionFocused) FontWeight.Bold else FontWeight.SemiBold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .scale(if (actionFocused) 1.08f else 1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (actionFocused) Color(0xFF4C1D95) else Color(0x33231636))
+                    .border(
+                        width = if (actionFocused) 3.dp else 1.dp,
+                        color = if (actionFocused) DoradoCalido else Color(0x33FFFFFF),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .onFocusChanged { actionFocused = it.isFocused }
+                    .focusable()
                     .clickable(onClick = onAction)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
     }
