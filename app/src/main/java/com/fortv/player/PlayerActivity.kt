@@ -325,6 +325,13 @@ class PlayerActivity : ComponentActivity() {
         startPositionMs = intent.getLongExtra(EXTRA_START_POS, 0L)
         qualityLabels = intent.getStringArrayListExtra(EXTRA_QUALITY_LABELS) ?: emptyList()
         qualityUrls = intent.getStringArrayListExtra(EXTRA_QUALITY_URLS) ?: emptyList()
+        if (qualityUrls.isEmpty() && primaryUrl.isNotBlank()) {
+            val synthesized = (listOf(primaryUrl) + fallbackUrls).filter { it.isNotBlank() && !it.startsWith("addons://", ignoreCase = true) }.distinct()
+            if (synthesized.isNotEmpty()) {
+                qualityUrls = synthesized
+                qualityLabels = synthesized.mapIndexed { i, _ -> if (i == 0) "Fuente principal" else "Alternativa ${i + 1}" }
+            }
+        }
         activeQualityIndex = qualityUrls.indexOf(primaryUrl).coerceAtLeast(0)
         imdbId = intent.getStringExtra(EXTRA_IMDB_ID) ?: ""
         contentType = intent.getStringExtra(EXTRA_CONTENT_TYPE) ?: "movie"

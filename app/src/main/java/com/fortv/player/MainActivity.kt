@@ -2135,6 +2135,10 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel, listState: LazyListSt
                                 containerColor = VioletaPrincipal,
                                 contentColor = BlancoNieve,
                                 onClick = {
+                                    if (featuredMovie.creds.cleanServer == "addons://local") {
+                                        vm.openMovie(featuredMovie)
+                                        return@TvActionButton
+                                    }
                                     val fallbacks = featuredMovie.altSources.drop(1).map {
                                         XtreamApi.movieUrl(it.creds, it.streamId, it.extension)
                                     }
@@ -3386,6 +3390,12 @@ fun SeriesDetailScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .focusable()
                                     .clickable {
+                                        if (series.creds.cleanServer == "addons://local") {
+                                            addonDialogEp = ep
+                                            addonDialogLoading = true
+                                            addonDialogStreams = emptyList()
+                                            return@clickable
+                                        }
                                         val idx = episodes.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
                                         val remaining = episodes.drop(idx + 1)
                                         PlayerActivity.launch(
