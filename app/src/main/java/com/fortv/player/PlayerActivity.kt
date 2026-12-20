@@ -792,8 +792,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun showQualityDialog() {
-        val exo = player ?: return
         if (qualityUrls.isEmpty()) return
+        val exo = player
         val dialog = AlertDialog.Builder(this).create()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -836,7 +836,7 @@ class PlayerActivity : ComponentActivity() {
                         activeQualityIndex = idx
                         primaryUrl = qUrl
                     useOkHttp = true
-                        startPositionMs = exo.currentPosition
+                        startPositionMs = (exo?.currentPosition ?: startPositionMs)
                         fallbackIndex = 0
                         hasRenderedFirstFrame = false
                         introStatusText.text = "Cambiando calidad..."
@@ -1237,6 +1237,16 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         btnRow.addView(retryBtn)
+        if (qualityUrls.size > 1) {
+            btnRow.addView(Button(this).apply {
+                text = "Fuentes"
+                isFocusable = true
+                setOnClickListener {
+                    errorBox.visibility = View.GONE
+                    showQualityDialog()
+                }
+            })
+        }
         btnRow.addView(Button(this).apply {
             text = "Volver"
             isFocusable = true
@@ -1338,7 +1348,7 @@ class PlayerActivity : ComponentActivity() {
                     onTap()
                 }
             }
-            qualityBtn = makePill("Calidad") { showQualityDialog() }
+            qualityBtn = makePill("Fuentes") { showQualityDialog() }
             if (qualityUrls.size <= 1) qualityBtn.visibility = View.GONE
             scaleBtn = makePill("Ajustar") {
                 val modes = listOf(
@@ -1461,7 +1471,11 @@ class PlayerActivity : ComponentActivity() {
         exo.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 val exo = player ?: return
-                evaluateAudioTracks(exo, tracks)
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed && player === exo) {
+                        evaluateAudioTracks(exo, tracks)
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1522,8 +1536,12 @@ class PlayerActivity : ComponentActivity() {
                     val msg = "Reintentando conexión..."
                     statusText.text = msg
                     introStatusText.text = msg
-                    releasePlayer(saveProgress = false)
-                    initPlayer(url)
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            releasePlayer(saveProgress = false)
+                            initPlayer(url)
+                        }
+                    }
                     return
                 }
                 if (isHardFailure) {
@@ -1536,8 +1554,12 @@ class PlayerActivity : ComponentActivity() {
                     val msg = "Probando servidor alternativo..."
                     statusText.text = msg
                     introStatusText.text = msg
-                    releasePlayer(saveProgress = false)
-                    initPlayer(nextUrl)
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            releasePlayer(saveProgress = false)
+                            initPlayer(nextUrl)
+                        }
+                    }
                     return
                 }
                 mainHandler.removeCallbacks(slowLoadRunnable)
@@ -1670,8 +1692,12 @@ class PlayerActivity : ComponentActivity() {
             useOkHttp = true
             startPositionMs = (player?.currentPosition ?: 0L).takeIf { it > 2_000L } ?: startPositionMs
             showAudioBanner("Sin audio latino · probando otra fuente...")
-            releasePlayer(saveProgress = false)
-            initPlayer(nextUrl)
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    releasePlayer(saveProgress = false)
+                    initPlayer(nextUrl)
+                }
+            }
         } else {
             showAudioBanner("Audio sin confirmar · Abrí Calidad/Fuentes")
         }
