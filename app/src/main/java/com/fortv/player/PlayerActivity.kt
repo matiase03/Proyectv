@@ -85,6 +85,7 @@ class PlayerActivity : ComponentActivity() {
     private var audioVerifiedForUrl: String = ""
     private var playbackStartAttemptMs: Long = 0L
     private var healthRecordedForUrl: String = ""
+    private var retriedDefaultForUrl: String = ""
     private var isPeriodicSaveScheduled: Boolean = false
     private var sourceHintLatino: Boolean = false
     private var sourceTagForHealth: String = ""
@@ -834,6 +835,7 @@ class PlayerActivity : ComponentActivity() {
                     if (idx != activeQualityIndex) {
                         activeQualityIndex = idx
                         primaryUrl = qUrl
+                    useOkHttp = true
                         startPositionMs = exo.currentPosition
                         fallbackIndex = 0
                         hasRenderedFirstFrame = false
@@ -1513,8 +1515,10 @@ class PlayerActivity : ComponentActivity() {
                     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
                     PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
                 )
-                if (useOkHttp) {
+                if (useOkHttp && retriedDefaultForUrl != url) {
+                    retriedDefaultForUrl = url
                     useOkHttp = false
+                    startPositionMs = (player?.currentPosition ?: 0L).takeIf { it > 2_000L } ?: startPositionMs
                     val msg = "Reintentando conexión..."
                     statusText.text = msg
                     introStatusText.text = msg
@@ -1527,6 +1531,8 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (fallbackIndex < fallbackUrls.size) {
                     val nextUrl = fallbackUrls[fallbackIndex++]
+                    useOkHttp = true
+                    startPositionMs = (player?.currentPosition ?: 0L).takeIf { it > 2_000L } ?: startPositionMs
                     val msg = "Probando servidor alternativo..."
                     statusText.text = msg
                     introStatusText.text = msg
@@ -1661,6 +1667,8 @@ class PlayerActivity : ComponentActivity() {
         val allExplicitNonEs = langs.isNotEmpty() && !hasUnd
         if (!sourceHintLatino && allExplicitNonEs && fallbackIndex < fallbackUrls.size) {
             val nextUrl = fallbackUrls[fallbackIndex++]
+            useOkHttp = true
+            startPositionMs = (player?.currentPosition ?: 0L).takeIf { it > 2_000L } ?: startPositionMs
             showAudioBanner("Sin audio latino · probando otra fuente...")
             releasePlayer(saveProgress = false)
             initPlayer(nextUrl)
