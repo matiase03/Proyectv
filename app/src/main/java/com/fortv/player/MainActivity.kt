@@ -308,7 +308,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isRecentSession = remember { PrefsManager(context).isRecentSession() }
+    val isRecentSession = remember { PrefsManager(context).consumeReturningFromPlayer() }
     var showIntro by remember { mutableStateOf(!isRecentSession) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isUpdating by remember { mutableStateOf(false) }

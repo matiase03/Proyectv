@@ -233,6 +233,22 @@ class PrefsManager(context: Context) {
         return ts > 0L && (System.currentTimeMillis() - ts) in 0..maxAgeMs
     }
 
+    fun markReturningFromPlayer(value: Boolean) {
+        if (value) {
+            prefs.edit().putLong("returning_from_player_ts", System.currentTimeMillis()).apply()
+        } else {
+            prefs.edit().remove("returning_from_player_ts").apply()
+        }
+    }
+
+    fun consumeReturningFromPlayer(maxAgeMs: Long = 6L * 3600L * 1000L): Boolean {
+        val ts = prefs.getLong("returning_from_player_ts", 0L)
+        if (ts > 0L) {
+            prefs.edit().remove("returning_from_player_ts").apply()
+        }
+        return ts > 0L && (System.currentTimeMillis() - ts) in 0..maxAgeMs
+    }
+
     fun getSearchHistory(): List<String> {
         val raw = prefs.getString("search_history_json", null) ?: return emptyList()
         return runCatching {

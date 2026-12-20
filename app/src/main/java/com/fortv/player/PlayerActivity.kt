@@ -290,6 +290,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        com.fortv.player.data.PrefsManager(this).markReturningFromPlayer(true)
 
         primaryUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         fallbackUrls = intent.getStringArrayListExtra(EXTRA_FALLBACK_URL) ?: emptyList()
@@ -1237,9 +1238,9 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         btnRow.addView(retryBtn)
-        if (qualityUrls.size > 1) {
+        if (qualityUrls.isNotEmpty()) {
             btnRow.addView(Button(this).apply {
-                text = "Fuentes"
+                text = "Fuentes (${qualityUrls.size})"
                 isFocusable = true
                 setOnClickListener {
                     errorBox.visibility = View.GONE
@@ -1575,7 +1576,11 @@ class PlayerActivity : ComponentActivity() {
                         "\nFormato no compatible. Probá otro enlace."
                     else -> ""
                 }
-                errorText.text = "No se pudo reproducir el video.$hint\n(${error.errorCodeName})"
+                val detail = if (hint.isBlank()) {
+                    val c = error.cause
+                    if (c != null) "\n${c.javaClass.simpleName}: ${c.message?.take(90).orEmpty()}" else ""
+                } else ""
+                errorText.text = "No se pudo reproducir el video.$hint\n(${error.errorCodeName})$detail"
                 errorBox.visibility = View.VISIBLE
                 retryBtn.requestFocus()
             }
