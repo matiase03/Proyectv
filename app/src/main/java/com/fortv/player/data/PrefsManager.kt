@@ -323,6 +323,82 @@ class PrefsManager(context: Context) {
         prefs.edit().remove("torbox_api_key_enc").apply()
     }
 
+    private fun sourceHealthKey(sourceTag: String, url: String): String {
+        val tag = sourceTag.trim().lowercase().take(40).ifBlank { "src" }
+        val host = StremioAddonClient.hostOf(url).take(60)
+        // On TorBox CDN all addons share the same host, so addon name stays primary
+        return if (host.contains("torbox")) "$tag|torbox" else "$tag|$host"
+    }
+
+    fun recordSourceSuccess(sourceTag: String, url: String, startupMs: Long = 0L) {
+        if (url.isBlank()) return
+        val key = sourceHealthKey(sourceTag, url)
+        val now = System.currentTimeMillis()
+        runCatching {
+            val root = JSONObject(prefs.getString("source_health_json", "{}") ?: "{}")
+            val rec = root.optJSONObject(key) ?: JSONObject()
+            val ok = rec.optInt("ok", 0) + 1
+            val prevAvg = rec.optLong("avgMs", 0L)
+            val newAvg = if (startupMs in 100L..60_000L) {
+                if (prevAvg <= 0L) startupMs else ((prevAvg * 2L) + startupMs) / 3L
+            } else prevAvg
+            rec.put("ok", ok)
+                .put("failStreak", 0)
+                .put("cooldownUntil", 0L)
+                .put("lastOkAt", now)
+                .put("avgMs", newAvg)
+            root.put(key, rec)
+            prefs.edit().putString("source_health_json", root.toString()).apply()
+        }
+    }
+
+    fun recordSourceHardFailure(sourceTag: String, url: String) {
+        if (url.isBlank()) return
+        val key = sourceHealthKey(sourceTag, url)
+        val now = System.currentTimeMillis()
+        runCatching {
+            val root = JSONObject(prefs.getString("source_health_json", "{}") ?: "{}")
+            val rec = root.optJSONObject(key) ?: JSONObject()
+            val fail = rec.optInt("fail", 0) + 1
+            val streak = rec.optInt("failStreak", 0) + 1
+            rec.put("fail", fail)
+                .put("failStreak", streak)
+                .put("lastFailAt", now)
+            if (streak >= 2) {
+                rec.put("cooldownUntil", now + 45L * 60L * 1000L)
+            }
+            root.put(key, rec)
+            prefs.edit().putString("source_health_json", root.toString()).apply()
+        }
+    }
+
+    fun getSourceHealthJson(): JSONObject = runCatching {
+        JSONObject(prefs.getString("source_health_json", "{}") ?: "{}")
+    }.getOrDefault(JSONObject())
+
+    fun getSourceHealthBonusFrom(root: JSONObject, sourceTag: String, url: String): Int {
+        if (url.isBlank()) return 0
+        val key = sourceHealthKey(sourceTag, url)
+        val now = System.currentTimeMillis()
+        val halfLifeMs = 3.0 * 24.0 * 60.0 * 60.0 * 1000.0
+        return runCatching {
+            val rec = root.optJSONObject(key) ?: return@runCatching 0
+            val cooldown = rec.optLong("cooldownUntil", 0L)
+            if (cooldown > now) return@runCatching -150
+            val ok = rec.optInt("ok", 0).toDouble()
+            val fail = rec.optInt("fail", 0).toDouble()
+            val lastOk = rec.optLong("lastOkAt", 0L)
+            val lastFail = rec.optLong("lastFailAt", 0L)
+            val okWeight = if (lastOk > 0L) ok * Math.pow(0.5, ((now - lastOk).coerceAtLeast(0L)) / halfLifeMs) else 0.0
+            val failWeight = if (lastFail > 0L) fail * Math.pow(0.5, ((now - lastFail).coerceAtLeast(0L)) / halfLifeMs) else 0.0
+            val raw = ((okWeight * 25.0) - (failWeight * 40.0)).toInt()
+            raw.coerceIn(-150, 150)
+        }.getOrDefault(0)
+    }
+
+    fun getSourceHealthBonus(sourceTag: String, url: String): Int =
+        getSourceHealthBonusFrom(getSourceHealthJson(), sourceTag, url)
+
     fun getAddons(): List<AddonSource> {
         val locked = secretAddons()
         val lockedUrls = locked.map { it.manifestUrl.trimEnd('/') }.toSet()

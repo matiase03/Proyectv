@@ -78,7 +78,29 @@ class PlayerActivity : ComponentActivity() {
     private var nextEpisodeTitles: MutableList<String> = mutableListOf()
     private var allEpisodeUrls: List<String> = emptyList()
     private var allEpisodeTitles: List<String> = emptyList()
+    private var allEpisodeKeys: List<String> = emptyList()
     private var currentEpIndex: Int = 0
+    private var currentUrl: String = ""
+    private var currentTag: String = ""
+    private var audioVerifiedForUrl: String = ""
+    private var playbackStartAttemptMs: Long = 0L
+    private var healthRecordedForUrl: String = ""
+    private var isPeriodicSaveScheduled: Boolean = false
+    private var sourceHintLatino: Boolean = false
+    private var sourceTagForHealth: String = ""
+    private var audioAlertBanner: TextView? = null
+    private val hideAudioBannerRunnable = Runnable {
+        audioAlertBanner?.visibility = View.GONE
+    }
+    private val periodicSaveRunnable = object : Runnable {
+        override fun run() {
+            val exo = player
+            if (exo != null && exo.isPlaying) {
+                saveCurrentProgress()
+            }
+            mainHandler.postDelayed(this, 25_000L)
+        }
+    }
     private var episodesPillBtn: Button? = null
     private var nextEpPillBtn: Button? = null
     private var historyKey: String = ""
@@ -139,6 +161,8 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_NEXT_TITLES = "extra_next_titles"
         private const val EXTRA_ALL_EP_URLS = "extra_all_ep_urls"
         private const val EXTRA_ALL_EP_TITLES = "extra_all_ep_titles"
+        private const val EXTRA_ALL_EP_KEYS = "extra_all_ep_keys"
+        private const val EXTRA_SOURCE_HINT_LATINO = "extra_source_hint_latino"
         private const val EXTRA_CURRENT_EP_IDX = "extra_current_ep_idx"
         private const val EXTRA_HISTORY_KEY = "extra_history_key"
         private const val EXTRA_IMAGE_URL = "extra_image_url"
@@ -194,7 +218,9 @@ class PlayerActivity : ComponentActivity() {
             contentType: String = "movie",
             allEpisodeUrls: List<String> = emptyList(),
             allEpisodeTitles: List<String> = emptyList(),
-            currentEpIndex: Int = 0
+            allEpisodeKeys: List<String> = emptyList(),
+            currentEpIndex: Int = 0,
+            sourceHintLatino: Boolean = false
         ) {
             val allFallbacks = ArrayList<String>()
             if (!fallbackUrl.isNullOrBlank()) allFallbacks.add(fallbackUrl)
@@ -218,7 +244,9 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_CONTENT_TYPE, contentType)
                 putStringArrayListExtra(EXTRA_ALL_EP_URLS, ArrayList(allEpisodeUrls))
                 putStringArrayListExtra(EXTRA_ALL_EP_TITLES, ArrayList(allEpisodeTitles))
+                putStringArrayListExtra(EXTRA_ALL_EP_KEYS, ArrayList(allEpisodeKeys))
                 putExtra(EXTRA_CURRENT_EP_IDX, currentEpIndex)
+                putExtra(EXTRA_SOURCE_HINT_LATINO, sourceHintLatino)
             }
             context.startActivity(intent)
         }
@@ -268,15 +296,23 @@ class PlayerActivity : ComponentActivity() {
         nextEpisodeTitles = (intent.getStringArrayListExtra(EXTRA_NEXT_TITLES) ?: arrayListOf()).toMutableList()
         val rawAllUrls = intent.getStringArrayListExtra(EXTRA_ALL_EP_URLS) ?: arrayListOf()
         val rawAllTitles = intent.getStringArrayListExtra(EXTRA_ALL_EP_TITLES) ?: arrayListOf()
+        val rawAllKeys = intent.getStringArrayListExtra(EXTRA_ALL_EP_KEYS) ?: arrayListOf()
         if (rawAllUrls.isNotEmpty()) {
             allEpisodeUrls = rawAllUrls
             allEpisodeTitles = rawAllTitles
+            allEpisodeKeys = rawAllKeys
             currentEpIndex = intent.getIntExtra(EXTRA_CURRENT_EP_IDX, 0).coerceIn(0, rawAllUrls.lastIndex)
         } else if (nextEpisodeUrls.isNotEmpty()) {
             allEpisodeUrls = listOf(primaryUrl) + nextEpisodeUrls
             allEpisodeTitles = listOf(historyTitle) + nextEpisodeTitles
+            allEpisodeKeys = listOf(historyKey)
             currentEpIndex = 0
         }
+        val mediaLabelRaw = intent.getStringExtra(EXTRA_MEDIA_TYPE).orEmpty()
+        val mlLow = mediaLabelRaw.lowercase()
+        sourceHintLatino = intent.getBooleanExtra(EXTRA_SOURCE_HINT_LATINO, false) ||
+            "latino" in mlLow || "latinobrid" in mlLow || "latinobox" in mlLow || "addon latam" in mlLow
+        sourceTagForHealth = mediaLabelRaw.split("·").getOrNull(1)?.trim().orEmpty().ifBlank { "direct" }
         historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY) ?: ""
         historyTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
         historyImage = intent.getStringExtra(EXTRA_IMAGE_URL) ?: ""
@@ -314,8 +350,14 @@ class PlayerActivity : ComponentActivity() {
         mainHandler.removeCallbacks(nextCountdownRunnable)
         nextBanner.visibility = View.GONE
         if (nextEpisodeUrls.isEmpty()) return
+        // Save outgoing episode BEFORE overwriting historyKey / primaryUrl / historyTitle
+        saveCurrentProgress()
         val nextUrl = nextEpisodeUrls.removeAt(0)
         val nextTitle = if (nextEpisodeTitles.isNotEmpty()) nextEpisodeTitles.removeAt(0) else historyTitle
+        if (allEpisodeUrls.isNotEmpty() && currentEpIndex + 1 < allEpisodeUrls.size) {
+            currentEpIndex += 1
+        }
+        allEpisodeKeys.getOrNull(currentEpIndex)?.takeIf { it.isNotBlank() }?.let { historyKey = it }
         primaryUrl = nextUrl
         historyTitle = nextTitle
         titleText.text = nextTitle
@@ -323,16 +365,14 @@ class PlayerActivity : ComponentActivity() {
         fallbackIndex = 0
         fallbackUrls = emptyList()
         hasRenderedFirstFrame = false
+        audioVerifiedForUrl = ""
         introStatusText.text = "Cargando siguiente episodio..."
         introOverlay.alpha = 1f
         introOverlay.visibility = View.VISIBLE
-        if (allEpisodeUrls.isNotEmpty() && currentEpIndex + 1 < allEpisodeUrls.size) {
-            currentEpIndex += 1
-        }
         nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         episodesPillBtn?.visibility = if (allEpisodeUrls.size > 1) View.VISIBLE else View.GONE
-        releasePlayer()
+        releasePlayer(saveProgress = false)
         initPlayer(primaryUrl)
     }
 
@@ -340,7 +380,10 @@ class PlayerActivity : ComponentActivity() {
         if (idx !in allEpisodeUrls.indices) return
         mainHandler.removeCallbacks(nextCountdownRunnable)
         nextBanner.visibility = View.GONE
+        // Save outgoing episode BEFORE overwriting historyKey / primaryUrl / historyTitle
+        saveCurrentProgress()
         currentEpIndex = idx
+        allEpisodeKeys.getOrNull(idx)?.takeIf { it.isNotBlank() }?.let { historyKey = it }
         primaryUrl = allEpisodeUrls[idx]
         historyTitle = allEpisodeTitles.getOrElse(idx) { "Episodio ${idx + 1}" }
         titleText.text = historyTitle
@@ -350,12 +393,13 @@ class PlayerActivity : ComponentActivity() {
         fallbackIndex = 0
         fallbackUrls = emptyList()
         hasRenderedFirstFrame = false
+        audioVerifiedForUrl = ""
         introStatusText.text = "Cargando $historyTitle..."
         introOverlay.alpha = 1f
         introOverlay.visibility = View.VISIBLE
         nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
-        releasePlayer()
+        releasePlayer(saveProgress = false)
         initPlayer(primaryUrl)
     }
 
@@ -1365,7 +1409,18 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @OptIn(UnstableApi::class)
+    private fun resolveTagForUrl(url: String): String {
+        val qIdx = qualityUrls.indexOf(url)
+        val qTag = if (qIdx >= 0) qualityLabels.getOrNull(qIdx)?.substringBefore(" · ")?.trim().orEmpty() else ""
+        return qTag.ifBlank { sourceTagForHealth }.ifBlank { "direct" }
+    }
+
     private fun initPlayer(url: String) {
+        currentUrl = url
+        currentTag = resolveTagForUrl(url)
+        playbackStartAttemptMs = System.currentTimeMillis()
+        audioVerifiedForUrl = ""
+        healthRecordedForUrl = "" 
         mainHandler.removeCallbacks(slowLoadRunnable)
         mainHandler.removeCallbacks(nextCountdownRunnable)
         mainHandler.postDelayed(slowLoadRunnable, 12_000)
@@ -1402,6 +1457,11 @@ class PlayerActivity : ComponentActivity() {
             .build()
 
         exo.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val exo = player ?: return
+                evaluateAudioTracks(exo, tracks)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
                     Player.STATE_READY -> {
@@ -1409,6 +1469,22 @@ class PlayerActivity : ComponentActivity() {
                         hideIntroOverlay()
                         loadingBox.visibility = View.GONE
                         errorBox.visibility = View.GONE
+                        val exo = player
+                        if (exo != null) {
+                            if (healthRecordedForUrl != currentUrl) {
+                                healthRecordedForUrl = currentUrl
+                                val startupMs = if (playbackStartAttemptMs > 0L) System.currentTimeMillis() - playbackStartAttemptMs else 0L
+                                com.fortv.player.data.PrefsManager(this@PlayerActivity).recordSourceSuccess(currentTag, currentUrl, startupMs)
+                            }
+                            evaluateAudioTracks(exo, exo.currentTracks)
+                        }
+                        if (!isPeriodicSaveScheduled) {
+                            isPeriodicSaveScheduled = true
+                            mainHandler.postDelayed(periodicSaveRunnable, 25_000L)
+                        }
+                    }
+                    Player.STATE_ENDED -> {
+                        saveCurrentProgress(markWatched = true)
                     }
                     Player.STATE_BUFFERING -> {
                         if (hasRenderedFirstFrame) {
@@ -1431,22 +1507,31 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (fallbackIndex < fallbackUrls.size) {
-                    val nextUrl = fallbackUrls[fallbackIndex++]
-                    val msg = "Probando servidor alternativo..."
-                    statusText.text = msg
-                    introStatusText.text = msg
-                    releasePlayer()
-                    initPlayer(nextUrl)
-                    return
-                }
+                val isHardFailure = error.errorCode in setOf(
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+                )
                 if (useOkHttp) {
                     useOkHttp = false
                     val msg = "Reintentando conexión..."
                     statusText.text = msg
                     introStatusText.text = msg
-                    releasePlayer()
+                    releasePlayer(saveProgress = false)
                     initPlayer(url)
+                    return
+                }
+                if (isHardFailure) {
+                    com.fortv.player.data.PrefsManager(this@PlayerActivity).recordSourceHardFailure(currentTag, currentUrl)
+                }
+                if (fallbackIndex < fallbackUrls.size) {
+                    val nextUrl = fallbackUrls[fallbackIndex++]
+                    val msg = "Probando servidor alternativo..."
+                    statusText.text = msg
+                    introStatusText.text = msg
+                    releasePlayer(saveProgress = false)
+                    initPlayer(nextUrl)
                     return
                 }
                 mainHandler.removeCallbacks(slowLoadRunnable)
@@ -1495,17 +1580,122 @@ class PlayerActivity : ComponentActivity() {
         exo.playWhenReady = true
     }
 
-    private fun saveCurrentProgress() {
+    private fun showAudioBanner(message: String) {
+        mainHandler.removeCallbacks(hideAudioBannerRunnable)
+        val banner = audioAlertBanner ?: TextView(this).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 13f
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            isFocusable = false
+            isFocusableInTouchMode = false
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.parseColor("#DD1B122A"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), android.graphics.Color.parseColor("#F5C451"))
+            }
+            val lp = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ).apply {
+                topMargin = dp(18)
+                rightMargin = dp(18)
+            }
+            setOnClickListener {
+                visibility = View.GONE
+                showQualityDialog()
+            }
+            (playerView.parent as? FrameLayout)?.addView(this, lp)
+            audioAlertBanner = this
+        }
+        banner.text = message
+        banner.visibility = View.VISIBLE
+        mainHandler.postDelayed(hideAudioBannerRunnable, 8_000L)
+    }
+
+    private fun evaluateAudioTracks(exo: ExoPlayer, tracks: androidx.media3.common.Tracks) {
+        if (audioVerifiedForUrl == currentUrl) return
+        val audioGroups = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+        if (audioGroups.isEmpty()) return
+
+        val langs = mutableListOf<String>()
+        var hasLat = false
+        var hasEs = false
+        var hasUnd = false
+        var latLang: String? = null
+        var esLang: String? = null
+
+        for (g in audioGroups) {
+            for (i in 0 until g.length) {
+                val fmt = g.getTrackFormat(i)
+                val lang = (fmt.language ?: "").trim().lowercase()
+                val label = (fmt.label ?: "").trim().lowercase()
+                langs += lang
+                val isLat = lang == "es-419" || lang == "lat" || "latin" in label || "latam" in label
+                val isEs = lang.startsWith("es") || lang == "spa" || "español" in label || "espanol" in label || "spanish" in label || "castellano" in label
+                if (isLat) {
+                    hasLat = true
+                    if (latLang == null && lang.isNotBlank()) latLang = lang
+                } else if (isEs) {
+                    hasEs = true
+                    if (esLang == null && lang.isNotBlank()) esLang = lang
+                } else if (lang.isBlank() || lang == "und") {
+                    hasUnd = true
+                }
+            }
+        }
+
+        audioVerifiedForUrl = currentUrl
+        if (hasLat || hasEs) {
+            val preferred = latLang ?: esLang ?: "es"
+            runCatching {
+                exo.trackSelectionParameters = exo.trackSelectionParameters
+                    .buildUpon()
+                    .setPreferredAudioLanguage(preferred)
+                    .build()
+            }
+            return
+        }
+
+        // Only auto-skip when: source is NOT marked Latino, NO "und" track exists, and fallbacks remain
+        val allExplicitNonEs = langs.isNotEmpty() && !hasUnd
+        if (!sourceHintLatino && allExplicitNonEs && fallbackIndex < fallbackUrls.size) {
+            val nextUrl = fallbackUrls[fallbackIndex++]
+            showAudioBanner("Sin audio latino · probando otra fuente...")
+            releasePlayer(saveProgress = false)
+            initPlayer(nextUrl)
+        } else {
+            showAudioBanner("Audio sin confirmar · Abrí Calidad/Fuentes")
+        }
+    }
+
+    private fun saveCurrentProgress(markWatched: Boolean = false) {
         val exo = player ?: return
         if (historyKey.isBlank() || primaryUrl.isBlank()) return
-        val pos = exo.currentPosition
-        val dur = exo.duration.coerceAtLeast(0L)
+        val rawDur = exo.duration
+        val dur = if (rawDur == androidx.media3.common.C.TIME_UNSET || rawDur < 0L) 0L else rawDur
+        val pos = exo.currentPosition.coerceAtLeast(0L)
+        val activeUrl = currentUrl.ifBlank { primaryUrl }
+        if (markWatched || (dur > 0L && pos >= (dur * 95L) / 100L)) {
+            com.fortv.player.data.PrefsManager(this).saveWatchProgress(
+                com.fortv.player.data.WatchHistoryItem(
+                    key = historyKey,
+                    title = historyTitle,
+                    url = activeUrl,
+                    imageUrl = historyImage,
+                    positionMs = dur,
+                    durationMs = dur,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            return
+        }
         if (pos >= 3000L) {
             com.fortv.player.data.PrefsManager(this).saveWatchProgress(
                 com.fortv.player.data.WatchHistoryItem(
                     key = historyKey,
                     title = historyTitle,
-                    url = primaryUrl,
+                    url = activeUrl,
                     imageUrl = historyImage,
                     positionMs = pos,
                     durationMs = dur,
@@ -1515,10 +1705,13 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun releasePlayer() {
-        saveCurrentProgress()
+    private fun releasePlayer(saveProgress: Boolean = true) {
+        if (saveProgress) saveCurrentProgress()
         mainHandler.removeCallbacks(slowLoadRunnable)
         mainHandler.removeCallbacks(nextCountdownRunnable)
+        mainHandler.removeCallbacks(periodicSaveRunnable)
+        isPeriodicSaveScheduled = false
+        mainHandler.removeCallbacks(hideAudioBannerRunnable)
         playerView.player = null
         player?.release()
         player = null

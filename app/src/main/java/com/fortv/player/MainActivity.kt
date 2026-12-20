@@ -2826,8 +2826,10 @@ fun MovieDetailScreen(
                 val isCam: Boolean
             )
             val allCandidates = remember(addonStreams, xtreamSources) {
+                val healthPrefs = PrefsManager(context)
+                val healthJson = healthPrefs.getSourceHealthJson()
                 val addonCands = addonStreams.map { st ->
-                    val s = StremioAddonClient.scoreStream(st)
+                    val s = StremioAddonClient.scoreStream(st, healthPrefs.getSourceHealthBonusFrom(healthJson, st.addonName, st.url))
                     val cleanInfo = "${st.title} — ${st.info}".replace("\n", " ").replace(" · ", " ").trim().take(85)
                     PlayCandidate(
                         label = "${st.addonName} · $cleanInfo",
@@ -2892,6 +2894,7 @@ fun MovieDetailScreen(
                                 logoUrl = details?.logoUrl.orEmpty(),
                                 overview = details?.plot.orEmpty(),
                                 mediaTypeLabel = "Película · ${best.sourceTag} · Latino",
+                                sourceHintLatino = best.isLatino,
                                 qualityLabels = allCandidates.map { it.label },
                                 qualityUrls = allCandidates.map { it.url },
                                 imdbId = imdbId,
@@ -3190,10 +3193,12 @@ fun SeriesDetailScreen(
                     val epCodeB = "${ep.season}x${String.format(Locale.US, "%02d", ep.episodeNum)}"
                     val epCodeC = "${ep.season}x${ep.episodeNum}"
                     val ranked = remember(addonDialogStreams, ep.season, ep.episodeNum) {
+                        val healthPrefs = PrefsManager(context)
+                        val healthJson = healthPrefs.getSourceHealthJson()
                         addonDialogStreams.sortedByDescending { st ->
                             val hay = "${st.title} ${st.info}".lowercase(Locale.ROOT)
                             val epMatch = hay.contains(epCodeA) || hay.contains(epCodeB) || hay.contains(epCodeC)
-                            (if (epMatch) 2000 else 0) + StremioAddonClient.scoreStream(st)
+                            (if (epMatch) 2000 else 0) + StremioAddonClient.scoreStream(st, healthPrefs.getSourceHealthBonusFrom(healthJson, st.addonName, st.url))
                         }.take(20)
                     }
                     val labels = ranked.map { st ->
@@ -3394,6 +3399,7 @@ fun SeriesDetailScreen(
                                             mediaTypeLabel = "Serie",
                                             allEpisodeUrls = episodes.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
                                             allEpisodeTitles = episodes.map { "${series.name} - T${it.season}E${it.episodeNum}" },
+                                            allEpisodeKeys = episodes.map { "${series.uniqueKey}_ep_${it.id}" },
                                             currentEpIndex = idx
                                         )
                                     }
