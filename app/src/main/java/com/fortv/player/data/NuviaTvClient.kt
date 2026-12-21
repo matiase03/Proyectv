@@ -120,10 +120,11 @@ object NuviaTvClient {
                     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 }
                 val urls = listOf(
-                    "$BASE_URL/catalog/tv/guia/date=${encPath(date)}.json",
-                    "$BASE_URL/catalog/tv/guia.json"
+                    "$BASE_URL/catalog/tv/guia.json",
+                    "$BASE_URL/catalog/tv/guia/date=${encPath(date)}.json"
                 )
                 var body = ""
+                var lastStatus = ""
                 var lastErr: Exception? = null
                 for (u in urls) {
                     try {
@@ -132,52 +133,75 @@ object NuviaTvClient {
                             if (resp.isSuccessful) {
                                 val txt = resp.body?.string().orEmpty()
                                 if (txt.isNotBlank()) body = txt
+                                else lastStatus = "HTTP ${resp.code} vacío"
+                            } else {
+                                lastStatus = "HTTP ${resp.code}"
                             }
                         }
                         if (body.isNotBlank()) break
                     } catch (e: Exception) {
                         lastErr = e
+                        lastStatus = e.message.orEmpty()
                     }
                 }
-                if (body.isBlank()) throw (lastErr ?: IllegalStateException("Sin guía disponible"))
-                val arr = JSONObject(body).optJSONArray("metas") ?: return@runCatching emptyList()
-                buildList {
+                if (body.isBlank()) {
+                    throw (lastErr ?: IllegalStateException("Guía vacía ($lastStatus)"))
+                }
+                val root = JSONObject(body)
+                val arr = listOf("metas", "programs", "items", "channels", "data", "guide", "epg")
+                    .firstNotNullOfOrNull { root.optJSONArray(it) }
+                if (arr == null || arr.length() == 0) {
+                    val keys = root.keys().asSequence().toList().joinToString(", ")
+                    error("Guía sin items (keys: $keys) · ${body.take(140)}")
+                }
+                val parsed = buildList {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
-                        val id = obj.optString("id", "").trim()
-                        val channelName = obj.optString("name", "").trim()
-                        val desc = obj.optString("description", "").trim()
-                        val releaseInfo = obj.optString("releaseInfo", "").trim()
-                        val videos = obj.optJSONArray("videos")
-                        if (videos != null && videos.length() > 0) {
-                            val maxItems = minOf(videos.length(), 4)
+                        val id = obj.optString("id", obj.optString("channelId", "")).trim()
+                        val channelName = obj.optString("name", obj.optString("channelName", obj.optString("channel", ""))).trim()
+                        val desc = obj.optString("description", obj.optString("overview", "")).trim()
+                        val releaseInfo = obj.optString("releaseInfo", obj.optString("time", "")).trim()
+                        val nested = listOf("videos", "programs", "schedule", "epg", "shows", "events")
+                            .firstNotNullOfOrNull { obj.optJSONArray(it) }
+                        if (nested != null && nested.length() > 0) {
+                            val maxItems = minOf(nested.length(), 4)
                             for (v in 0 until maxItems) {
-                                val vo = videos.optJSONObject(v) ?: continue
+                                val vo = nested.optJSONObject(v) ?: continue
                                 val title = vo.optString("title", vo.optString("name", channelName)).trim()
-                                val time = vo.optString("released", vo.optString("overview", releaseInfo)).trim()
+                                val time = vo.optString("start", vo.optString("time", vo.optString("released", releaseInfo))).trim()
                                 add(
                                     NuviaProgram(
                                         channelId = id,
                                         channelName = channelName.ifBlank { "Canal" },
                                         title = title.ifBlank { "En emisión" },
                                         timeLabel = time.take(28),
-                                        description = vo.optString("overview", desc).trim()
+                                        description = vo.optString("overview", vo.optString("description", desc)).trim()
                                     )
                                 )
                             }
-                        } else if (channelName.isNotBlank()) {
-                            add(
-                                NuviaProgram(
-                                    channelId = id,
-                                    channelName = channelName,
-                                    title = desc.lineSequence().firstOrNull()?.take(90).orEmpty().ifBlank { "En vivo" },
-                                    timeLabel = releaseInfo.take(28),
-                                    description = desc
+                        } else {
+                            val fallbackTitle = obj.optString("title", "").trim()
+                                .ifBlank { desc.lineSequence().firstOrNull()?.take(90).orEmpty() }
+                                .ifBlank { "En vivo" }
+                            if (channelName.isNotBlank() || fallbackTitle.isNotBlank()) {
+                                add(
+                                    NuviaProgram(
+                                        channelId = id,
+                                        channelName = channelName.ifBlank { "Nuvia TV" },
+                                        title = fallbackTitle,
+                                        timeLabel = releaseInfo.take(28),
+                                        description = desc
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
+                if (parsed.isEmpty()) {
+                    val sample = arr.optJSONObject(0)?.toString()?.take(160).orEmpty()
+                    error("No se pudo leer la guía (ejemplo: $sample)")
+                }
+                parsed
             }
         }
 
