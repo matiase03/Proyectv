@@ -1508,7 +1508,215 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel, scrollStates: AppScro
                 HomeTab.SEARCH -> UnifiedSearchScreen(state = state, vm = vm)
 
                 HomeTab.LIVE -> {
+                    var liveSource by remember { mutableStateOf("xtream") }
+                    var nuviaGenre by remember { mutableStateOf("Todos") }
+                    var nuviaChannels by remember { mutableStateOf<List<com.fortv.player.data.NuviaChannel>>(emptyList()) }
+                    var nuviaLoading by remember { mutableStateOf(false) }
+                    var nuviaError by remember { mutableStateOf<String?>(null) }
+                    var nuviaGuide by remember { mutableStateOf<List<com.fortv.player.data.NuviaProgram>>(emptyList()) }
+                    var nuviaGuideLoading by remember { mutableStateOf(false) }
+                    var nuviaGuideError by remember { mutableStateOf<String?>(null) }
+                    var nuviaOpening by remember { mutableStateOf(false) }
+                    val nuviaScope = rememberCoroutineScope()
+
+                    fun loadNuviaChannels(genre: String) {
+                        nuviaLoading = true
+                        nuviaError = null
+                        nuviaScope.launch {
+                            com.fortv.player.data.NuviaTvClient.fetchChannels(genre)
+                                .onSuccess { nuviaChannels = it }
+                                .onFailure { nuviaError = it.message ?: "No se pudo cargar Nuvia" }
+                            nuviaLoading = false
+                        }
+                    }
+
+                    fun loadNuviaGuide() {
+                        nuviaGuideLoading = true
+                        nuviaGuideError = null
+                        nuviaScope.launch {
+                            com.fortv.player.data.NuviaTvClient.fetchGuide()
+                                .onSuccess { nuviaGuide = it }
+                                .onFailure { nuviaGuideError = it.message ?: "No se pudo cargar la guía" }
+                            nuviaGuideLoading = false
+                        }
+                    }
+
+                    fun playNuviaChannel(channelId: String, channelName: String, logoUrl: String = "") {
+                        if (nuviaOpening || channelId.isBlank()) return
+                        nuviaOpening = true
+                        nuviaError = null
+                        nuviaScope.launch {
+                            com.fortv.player.data.NuviaTvClient.fetchStreams(channelId)
+                                .onSuccess { streams ->
+                                    if (streams.isEmpty()) {
+                                        nuviaError = "Este canal no devolvió streams activos."
+                                    } else {
+                                        val first = streams.first()
+                                        val fallbacks = streams.drop(1).map { it.second }
+                                        PlayerActivity.launch(
+                                            context = context,
+                                            title = channelName,
+                                            url = first.second,
+                                            extraFallbacks = fallbacks,
+                                            imageUrl = logoUrl,
+                                            mediaTypeLabel = "TV · Nuvia",
+                                            qualityLabels = streams.map { "Nuvia · ${it.first}" },
+                                            qualityUrls = streams.map { it.second },
+                                            sourceHintLatino = true
+                                        )
+                                    }
+                                }
+                                .onFailure { nuviaError = it.message ?: "No se pudo abrir el canal" }
+                            nuviaOpening = false
+                        }
+                    }
+
+                    LaunchedEffect(liveSource, nuviaGenre) {
+                        if (liveSource == "nuvia") loadNuviaChannels(nuviaGenre)
+                        else if (liveSource == "guia" && nuviaGuide.isEmpty()) loadNuviaGuide()
+                    }
+
                     Column(Modifier.padding(horizontal = 14.dp)) {
+                        Row(
+                            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TvChip(
+                                label = "Xtream",
+                                selected = liveSource == "xtream",
+                                onClick = { liveSource = "xtream" }
+                            )
+                            TvChip(
+                                label = "Nuvia",
+                                selected = liveSource == "nuvia",
+                                onClick = { liveSource = "nuvia" }
+                            )
+                            TvChip(
+                                label = "Guía Nuvia",
+                                selected = liveSource == "guia",
+                                onClick = { liveSource = "guia" }
+                            )
+                        }
+
+                        if (liveSource == "nuvia") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                items(com.fortv.player.data.NuviaTvClient.curatedGenres) { g ->
+                                    TvChip(
+                                        label = g,
+                                        selected = nuviaGenre == g,
+                                        onClick = { nuviaGenre = g }
+                                    )
+                                }
+                                item {
+                                    TvChip(
+                                        label = "Actualizar",
+                                        selected = false,
+                                        onClick = { loadNuviaChannels(nuviaGenre) }
+                                    )
+                                }
+                            }
+                            if (nuviaOpening) {
+                                Text("Abriendo canal de Nuvia...", color = DoradoCalido, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+                            }
+                            if (nuviaLoading) {
+                                Text("Cargando canales de Nuvia...", color = DoradoCalido, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            } else if (nuviaError != null) {
+                                Text(nuviaError!!, color = Color(0xFFF87171), fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            }
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)
+                            ) {
+                                items(nuviaChannels, key = { it.id }) { nch ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .tvFocusBox(RoundedCornerShape(10.dp), focusedBg = Color(0xFF282834), scaleOnFocus = 1.02f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(NetflixCard)
+                                            .clickable { playNuviaChannel(nch.id, nch.name, nch.logoUrl) }
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(nch.logoUrl)
+                                                .size(120, 120)
+                                                .crossfade(false)
+                                                .build(),
+                                            contentDescription = nch.name,
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0xFF23232A)),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(nch.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            val sub = nch.genres.joinToString(" · ").ifBlank { "Nuvia TV en vivo" }
+                                            Text(sub, color = DoradoCalido, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (nch.description.isNotBlank()) {
+                                                Text(nch.description, color = Color.LightGray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (liveSource == "guia") {
+                            Row(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Programación de hoy (Nuvia)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                TvChip(
+                                    label = if (nuviaGuideLoading) "Cargando..." else "Actualizar",
+                                    selected = false,
+                                    onClick = { if (!nuviaGuideLoading) loadNuviaGuide() }
+                                )
+                            }
+                            if (nuviaGuideError != null) {
+                                Text(nuviaGuideError!!, color = Color(0xFFF87171), fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            }
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)
+                            ) {
+                                items(nuviaGuide.size) { idx ->
+                                    val p = nuviaGuide[idx]
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .tvFocusBox(RoundedCornerShape(10.dp), focusedBg = Color(0xFF282834), scaleOnFocus = 1.01f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(NetflixCard)
+                                            .clickable {
+                                                if (p.channelId.startsWith("nuvia:tv:")) {
+                                                    playNuviaChannel(p.channelId, p.channelName)
+                                                }
+                                            }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(p.channelName, color = DoradoCalido, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            if (p.timeLabel.isNotBlank()) {
+                                                Text(p.timeLabel, color = Color.LightGray, fontSize = 11.sp)
+                                            }
+                                        }
+                                        Text(p.title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (p.description.isNotBlank() && p.description != p.title) {
+                                            Text(p.description, color = Color.LightGray, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
                         CategoryBar(
                             categories = state.liveCategories,
                             selectedKey = state.selectedCategoryKey,
@@ -1571,6 +1779,7 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel, scrollStates: AppScro
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NetflixRed)
                                 }
                             }
+                        }
                         }
                     }
                 }
