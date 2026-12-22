@@ -3447,7 +3447,9 @@ fun SeriesDetailScreen(
                                         addonDialogEp = null
                                         val rest = urls.filter { it != st.url }.distinct().take(6)
                                         val epImdb = details?.imdbId.orEmpty()
-                                        val sortedEps = episodes
+                                        val sortedEps = episodesBySeason.keys.sorted().flatMap { s ->
+                                            episodesBySeason[s].orEmpty().sortedBy { it.episodeNum }
+                                        }
                                         val curIdx = sortedEps.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
                                         val remainingAddon = if (epImdb.isNotBlank()) sortedEps.drop(curIdx + 1) else emptyList()
                                         val allAddonUrls = if (epImdb.isNotBlank()) {
@@ -3622,8 +3624,11 @@ fun SeriesDetailScreen(
                                             addonDialogStreams = emptyList()
                                             return@clickable
                                         }
-                                        val idx = episodes.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
-                                        val remaining = episodes.drop(idx + 1)
+                                        val allSeasonsEps = episodesBySeason.keys.sorted().flatMap { s ->
+                                            episodesBySeason[s].orEmpty().sortedBy { it.episodeNum }
+                                        }
+                                        val idx = allSeasonsEps.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
+                                        val remaining = allSeasonsEps.drop(idx + 1)
                                         PlayerActivity.launch(
                                             context,
                                             "${series.name} - T${ep.season}E${ep.episodeNum}",
@@ -3636,9 +3641,9 @@ fun SeriesDetailScreen(
                                             logoUrl = details?.logoUrl.orEmpty(),
                                             overview = plot,
                                             mediaTypeLabel = "Serie",
-                                            allEpisodeUrls = episodes.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
-                                            allEpisodeTitles = episodes.map { "${series.name} - T${it.season}E${it.episodeNum}" },
-                                            allEpisodeKeys = episodes.map { "${series.uniqueKey}_ep_${it.id}" },
+                                            allEpisodeUrls = allSeasonsEps.map { XtreamApi.seriesUrl(series.creds, it.id, it.extension) },
+                                            allEpisodeTitles = allSeasonsEps.map { "${series.name} - T${it.season}E${it.episodeNum}" },
+                                            allEpisodeKeys = allSeasonsEps.map { "${series.uniqueKey}_ep_${it.id}" },
                                             currentEpIndex = idx
                                         )
                                     }
