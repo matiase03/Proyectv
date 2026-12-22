@@ -20,6 +20,7 @@ enum class HomeTab(val label: String) {
     SEARCH("Buscar"),
     MOVIES("Películas"),
     SERIES("Series"),
+    ANIME("Anime"),
     FAVORITES("Favoritos"),
     LIVE("TV Vivo"),
     ACCOUNT("Cuenta")
@@ -486,7 +487,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (state.isLoadingMore || state.searchQuery.isNotBlank() || loadMoreJob?.isActive == true) return
         val catId = if (state.selectedCategoryKey == "ALL") {
-            "tmdb_tv_pop"
+            if (state.activeTab == HomeTab.ANIME) "tmdb_anime_pop" else "tmdb_tv_pop"
         } else {
             state.selectedCategoryKey.substringAfter("_", "")
         }
@@ -648,9 +649,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 HomeTab.SERIES -> {
                     val order = s.sortOrder
+                    val animeKeys = s.seriesCategories
+                        .filter { it.uniqueKey.contains("anime", ignoreCase = true) || it.name.contains("anime", ignoreCase = true) }
+                        .map { it.uniqueKey }
+                        .toSet()
                     val res = withContext(Dispatchers.Default) {
                         val filtered = s.seriesList.filter { item ->
-                            (catKey == "ALL" || item.effectiveCategoryKey == catKey || catKey in item.allCategoryKeys) &&
+                            val isAnimeItem = item.effectiveCategoryKey in animeKeys ||
+                                item.allCategoryKeys.any { it in animeKeys || it.contains("tmdb_anime_", ignoreCase = true) }
+                            val matchesTab = if (catKey == "ALL") !isAnimeItem else (item.effectiveCategoryKey == catKey || catKey in item.allCategoryKeys)
+                            matchesTab && SearchUtils.matches(item.searchNorm, item.searchCompact, normQuery, compactQuery)
+                        }
+                        when (order) {
+                            SortOrder.RECENT -> filtered.sortedByDescending { it.lastModified }
+                            SortOrder.POPULAR -> filtered.sortedWith(compareBy<SeriesItem> { it.tmdbRank }.thenByDescending { it.tmdbRatingValue }.thenByDescending { it.ratingValue })
+                            SortOrder.AZ -> filtered.sortedBy { it.searchNorm }
+                            SortOrder.ORIGINAL -> filtered
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(filteredSeriesList = res)
+                }
+                HomeTab.ANIME -> {
+                    val order = s.sortOrder
+                    val animeKeys = s.seriesCategories
+                        .filter { it.uniqueKey.contains("anime", ignoreCase = true) || it.name.contains("anime", ignoreCase = true) }
+                        .map { it.uniqueKey }
+                        .toSet()
+                    val res = withContext(Dispatchers.Default) {
+                        val filtered = s.seriesList.filter { item ->
+                            val isAnimeItem = item.effectiveCategoryKey in animeKeys ||
+                                item.allCategoryKeys.any { it in animeKeys || it.contains("tmdb_anime_", ignoreCase = true) }
+                            isAnimeItem &&
+                                (catKey == "ALL" || item.effectiveCategoryKey == catKey || catKey in item.allCategoryKeys) &&
                                 SearchUtils.matches(item.searchNorm, item.searchCompact, normQuery, compactQuery)
                         }
                         when (order) {

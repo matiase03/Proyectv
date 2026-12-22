@@ -355,7 +355,10 @@ object TmdbApi {
     private val seriesCatalogDefs = listOf(
         Triple("tmdb_tv_trend", "Tendencias Series", "/trending/tv/week?language=es-MX"),
         Triple("tmdb_tv_pop", "Series Populares", "/tv/popular?language=es-MX"),
-        Triple("tmdb_tv_top", "Mejor puntuadas", "/tv/top_rated?language=es-MX")
+        Triple("tmdb_tv_top", "Mejor puntuadas", "/tv/top_rated?language=es-MX"),
+        Triple("tmdb_anime_pop", "Anime Popular", "/discover/tv?language=es-MX&with_genres=16&with_origin_country=JP&sort_by=popularity.desc"),
+        Triple("tmdb_anime_air", "Anime en emisión", "/discover/tv?language=es-MX&with_genres=16&with_origin_country=JP&sort_by=first_air_date.desc"),
+        Triple("tmdb_anime_top", "Anime Mejor puntuados", "/discover/tv?language=es-MX&with_genres=16&with_origin_country=JP&sort_by=vote_average.desc&vote_count.gte=150")
     )
 
     suspend fun fetchMovieCategoryPage(catId: String, page: Int): List<VodMovie> = withContext(Dispatchers.IO) {

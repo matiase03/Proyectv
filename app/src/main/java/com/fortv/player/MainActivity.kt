@@ -634,6 +634,7 @@ private fun tabIcon(tab: HomeTab): ImageVector = when (tab) {
     HomeTab.SEARCH -> Icons.Default.Search
     HomeTab.MOVIES -> Icons.Default.Movie
     HomeTab.SERIES -> Icons.Default.Tv
+    HomeTab.ANIME -> Icons.Default.AutoAwesome
     HomeTab.FAVORITES -> Icons.Default.Favorite
     HomeTab.LIVE -> Icons.Default.LiveTv
     HomeTab.ACCOUNT -> Icons.Default.Person
@@ -1881,7 +1882,10 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel, scrollStates: AppScro
                         }
                         item(key = "series_cats", span = { GridItemSpan(maxLineSpan) }) {
                             CategoryBar(
-                                categories = state.seriesCategories,
+                                categories = state.seriesCategories.filter {
+                                    !it.uniqueKey.contains("anime", ignoreCase = true) &&
+                                        !it.name.contains("anime", ignoreCase = true)
+                                },
                                 selectedKey = state.selectedCategoryKey,
                                 onSelect = { vm.setCategory(it) }
                             )
@@ -1903,6 +1907,85 @@ fun HomeContentArea(state: MainUiState, vm: MainViewModel, scrollStates: AppScro
                                 ) {
                                     Text(
                                         text = if (state.isLoadingMore) "Cargando más series..." else "Cargar más series",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .scale(if (btnFocused) 1.06f else 1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (btnFocused) Color(0xFF4C1D95) else Color(0xFF231636))
+                                            .border(
+                                                width = if (btnFocused) 3.dp else 1.dp,
+                                                color = if (btnFocused) DoradoCalido else Color(0x44FFFFFF),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .onFocusChanged { btnFocused = it.isFocused }
+                                            .focusable()
+                                            .clickable { vm.loadMoreSeries() }
+                                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.ANIME -> {
+                    val animeCategories = remember(state.seriesCategories) {
+                        state.seriesCategories.filter {
+                            it.uniqueKey.contains("anime", ignoreCase = true) ||
+                                it.name.contains("anime", ignoreCase = true)
+                        }
+                    }
+                    val gridState = rememberLazyGridState()
+                    LaunchedEffect(gridState, state.selectedCategoryKey, state.filteredSeriesList.size, state.searchQuery) {
+                        snapshotFlow {
+                            val layout = gridState.layoutInfo
+                            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            last to layout.totalItemsCount
+                        }.collect { (last, total) ->
+                            if (total > 0 && last >= total - 8 && state.searchQuery.isBlank()) {
+                                vm.loadMoreSeries()
+                            }
+                        }
+                    }
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = 120.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
+                    ) {
+                        item(key = "anime_sort", span = { GridItemSpan(maxLineSpan) }) {
+                            SortBar(selected = state.sortOrder, onSelect = { vm.setSortOrder(it) })
+                        }
+                        if (animeCategories.isNotEmpty()) {
+                            item(key = "anime_cats", span = { GridItemSpan(maxLineSpan) }) {
+                                CategoryBar(
+                                    categories = animeCategories,
+                                    selectedKey = state.selectedCategoryKey,
+                                    onSelect = { vm.setCategory(it) }
+                                )
+                            }
+                        }
+                        items(state.filteredSeriesList, key = { "anime_${it.uniqueKey}" }) { series ->
+                            PosterCard(
+                                title = series.name,
+                                imageUrl = series.coverUrl,
+                                rating = series.tmdbRating.ifBlank { if (TmdbApi.isEnabled) "" else series.rating },
+                                onClick = { vm.openSeries(series) }
+                            )
+                        }
+                        if (state.searchQuery.isBlank()) {
+                            item(key = "anime_load_more", span = { GridItemSpan(maxLineSpan) }) {
+                                var btnFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (state.isLoadingMore) "Cargando más anime..." else "Cargar más anime",
                                         color = Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -2393,6 +2476,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel, listState: LazyListSt
                 item { TvChip("Inicio", selected = true, onClick = {}) }
                 item { TvChip("Películas", selected = false, onClick = { vm.selectTab(HomeTab.MOVIES) }) }
                 item { TvChip("Series", selected = false, onClick = { vm.selectTab(HomeTab.SERIES) }) }
+                item { TvChip("Anime", selected = false, onClick = { vm.selectTab(HomeTab.ANIME) }) }
                 item { TvChip("Favoritos", selected = false, onClick = { vm.selectTab(HomeTab.FAVORITES) }) }
                 item { TvChip("TV en Vivo", selected = false, onClick = { vm.selectTab(HomeTab.LIVE) }) }
             }
