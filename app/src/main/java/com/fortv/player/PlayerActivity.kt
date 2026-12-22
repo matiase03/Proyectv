@@ -338,7 +338,7 @@ class PlayerActivity : ComponentActivity() {
 
         setContentView(createContentView())
         titleText.text = historyTitle
-        nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        nextEpBtn.visibility = View.GONE
 
         if (imdbId.startsWith("tt")) {
             uiScope.launch {
@@ -378,7 +378,7 @@ class PlayerActivity : ComponentActivity() {
         introStatusText.text = "Cargando siguiente episodio..."
         introOverlay.alpha = 1f
         introOverlay.visibility = View.VISIBLE
-        nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        nextEpBtn.visibility = View.GONE
         nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         episodesPillBtn?.visibility = if (allEpisodeUrls.size > 1) View.VISIBLE else View.GONE
         releasePlayer(saveProgress = false)
@@ -465,7 +465,7 @@ class PlayerActivity : ComponentActivity() {
         introStatusText.text = "Cargando $historyTitle..."
         introOverlay.alpha = 1f
         introOverlay.visibility = View.VISIBLE
-        nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
+        nextEpBtn.visibility = View.GONE
         nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         releasePlayer(saveProgress = false)
         if (primaryUrl.startsWith("addon://")) {
