@@ -3446,11 +3446,24 @@ fun SeriesDetailScreen(
                                     .clickable {
                                         addonDialogEp = null
                                         val rest = urls.filter { it != st.url }.distinct().take(6)
+                                        val epImdb = details?.imdbId.orEmpty()
+                                        val sortedEps = episodes
+                                        val curIdx = sortedEps.indexOfFirst { it.id == ep.id }.coerceAtLeast(0)
+                                        val remainingAddon = if (epImdb.isNotBlank()) sortedEps.drop(curIdx + 1) else emptyList()
+                                        val allAddonUrls = if (epImdb.isNotBlank()) {
+                                            sortedEps.mapIndexed { i, item ->
+                                                if (i == curIdx) st.url else "addon://$epImdb:${item.season}:${item.episodeNum}"
+                                            }
+                                        } else emptyList()
+                                        val allAddonTitles = sortedEps.map { "${series.name} - T${it.season}E${it.episodeNum}" }
+                                        val allAddonKeys = sortedEps.map { "${series.uniqueKey}_ep_${it.id}_addon" }
                                         PlayerActivity.launch(
                                             context,
                                             "${series.name} - T${ep.season}E${ep.episodeNum}",
                                             st.url,
                                             extraFallbacks = rest,
+                                            nextUrls = remainingAddon.map { "addon://$epImdb:${it.season}:${it.episodeNum}" },
+                                            nextTitles = remainingAddon.map { "${series.name} - T${it.season}E${it.episodeNum}" },
                                             historyKey = "${series.uniqueKey}_ep_${ep.id}_addon",
                                             imageUrl = ep.imageUrl.ifBlank { series.coverUrl },
                                             backdropUrl = details?.backdropUrl?.ifBlank { series.coverUrl } ?: series.coverUrl,
@@ -3460,8 +3473,12 @@ fun SeriesDetailScreen(
                                             sourceHintLatino = StremioAddonClient.isExplicitLatino(st),
                                             qualityLabels = labels,
                                             qualityUrls = urls,
-                                            imdbId = details?.imdbId.orEmpty(),
-                                            contentType = "series"
+                                            imdbId = epImdb,
+                                            contentType = "series",
+                                            allEpisodeUrls = allAddonUrls,
+                                            allEpisodeTitles = allAddonTitles,
+                                            allEpisodeKeys = allAddonKeys,
+                                            currentEpIndex = curIdx
                                         )
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),

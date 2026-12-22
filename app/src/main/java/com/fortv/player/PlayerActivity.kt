@@ -382,7 +382,66 @@ class PlayerActivity : ComponentActivity() {
         nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         episodesPillBtn?.visibility = if (allEpisodeUrls.size > 1) View.VISIBLE else View.GONE
         releasePlayer(saveProgress = false)
-        initPlayer(primaryUrl)
+        if (primaryUrl.startsWith("addon://")) {
+            resolveAndPlayAddonEpisode(primaryUrl.removePrefix("addon://"), nextTitle)
+        } else {
+            initPlayer(primaryUrl)
+        }
+    }
+
+    private fun resolveAndPlayAddonEpisode(stremioId: String, epTitle: String) {
+        introStatusText.text = "Buscando fuentes para $epTitle..."
+        introOverlay.alpha = 1f
+        introOverlay.visibility = View.VISIBLE
+        statusText.text = "Buscando enlaces en Addons..."
+        loadingBox.visibility = View.VISIBLE
+        Thread {
+            try {
+                val pm = com.fortv.player.data.PrefsManager(this@PlayerActivity)
+                val addons = pm.getAddons()
+                val healthJson = pm.getSourceHealthJson()
+                val streams = kotlinx.coroutines.runBlocking {
+                    com.fortv.player.data.StremioAddonClient.fetchStreams(addons, "series", stremioId)
+                }
+                val ranked = streams
+                    .filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
+                    .sortedByDescending { st ->
+                        com.fortv.player.data.StremioAddonClient.scoreStream(
+                            st,
+                            pm.getSourceHealthBonusFrom(healthJson, st.addonName, st.url)
+                        )
+                    }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (ranked.isEmpty()) {
+                        loadingBox.visibility = View.GONE
+                        introOverlay.visibility = View.GONE
+                        errorText.text = "No se encontraron fuentes para $epTitle"
+                        errorBox.visibility = View.VISIBLE
+                        return@runOnUiThread
+                    }
+                    val best = ranked.first()
+                    val urls = ranked.map { it.url }.distinct()
+                    val labels = ranked.distinctBy { it.url }.map { "${it.addonName} · ${it.title.take(40)}" }
+                    qualityUrls = urls
+                    qualityLabels = labels
+                    fallbackUrls = urls.drop(1).take(6)
+                    fallbackIndex = 0
+                    sourceHintLatino = com.fortv.player.data.StremioAddonClient.isExplicitLatino(best)
+                    primaryUrl = best.url
+                    currentUrl = best.url
+                    initPlayer(primaryUrl)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    loadingBox.visibility = View.GONE
+                    introOverlay.visibility = View.GONE
+                    errorText.text = "Error buscando $epTitle: ${e.message ?: "red"}"
+                    errorBox.visibility = View.VISIBLE
+                }
+            }
+        }.start()
     }
 
     private fun playEpisodeAt(idx: Int) {
@@ -409,7 +468,11 @@ class PlayerActivity : ComponentActivity() {
         nextEpBtn.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         nextEpPillBtn?.visibility = if (nextEpisodeUrls.isNotEmpty()) View.VISIBLE else View.GONE
         releasePlayer(saveProgress = false)
-        initPlayer(primaryUrl)
+        if (primaryUrl.startsWith("addon://")) {
+            resolveAndPlayAddonEpisode(primaryUrl.removePrefix("addon://"), historyTitle)
+        } else {
+            initPlayer(primaryUrl)
+        }
     }
 
     private fun showEpisodesDialog() {
@@ -1507,9 +1570,6 @@ class PlayerActivity : ComponentActivity() {
                             mainHandler.postDelayed(periodicSaveRunnable, 25_000L)
                         }
                     }
-                    Player.STATE_ENDED -> {
-                        saveCurrentProgress(markWatched = true)
-                    }
                     Player.STATE_BUFFERING -> {
                         if (hasRenderedFirstFrame) {
                             statusText.text = "Cargando video..."
@@ -1519,6 +1579,7 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                     Player.STATE_ENDED -> {
+                        saveCurrentProgress(markWatched = true)
                         mainHandler.removeCallbacks(slowLoadRunnable)
                         loadingBox.visibility = View.GONE
                         if (nextEpisodeUrls.isNotEmpty()) {
