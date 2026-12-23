@@ -351,6 +351,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
     var activeProfileId by remember { mutableStateOf(prefsForProfiles.getActiveProfileId()) }
     var showProfilePicker by remember { mutableStateOf(!isRecentSession) }
     var showPorritoAnim by remember { mutableStateOf(false) }
+    var activeGifSplashKey by remember { mutableStateOf<String?>(null) }
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
     val homeListState = rememberLazyListState()
@@ -402,6 +403,8 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                     showProfilePicker = false
                     if (p.avatarKey == "porrito") {
                         showPorritoAnim = true
+                    } else if (profileAvatarGifRes(p.avatarKey) != null) {
+                        activeGifSplashKey = p.avatarKey
                     }
                 },
                 onAddProfile = { name, avatarKey ->
@@ -445,6 +448,19 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         exit = fadeOut(animationSpec = tween(420))
     ) {
         PorritoSplashOverlay(onFinished = { showPorritoAnim = false })
+    }
+    AnimatedVisibility(
+        visible = activeGifSplashKey != null,
+        enter = fadeIn(animationSpec = tween(200)),
+        exit = fadeOut(animationSpec = tween(320))
+    ) {
+        val gKey = activeGifSplashKey
+        if (gKey != null) {
+            AvatarGifSplashOverlay(
+                avatarKey = gKey,
+                onFinished = { activeGifSplashKey = null }
+            )
+        }
     }
 
     if (!showIntro && availableUpdate != null) {
@@ -770,24 +786,154 @@ fun profileAvatarRes(key: String): Int = when (key) {
     "ghost" -> R.drawable.avatar_ghost
     "dragon" -> R.drawable.avatar_dragon
     "porrito" -> R.drawable.avatar_porrito
+    "p3d_01" -> R.drawable.av_p3d_01
+    "p3d_02" -> R.drawable.av_p3d_02
+    "p3d_03" -> R.drawable.av_p3d_03
+    "p3d_04" -> R.drawable.av_p3d_04
+    "p3d_05" -> R.drawable.av_p3d_05
+    "p3d_06" -> R.drawable.av_p3d_06
+    "p3d_07" -> R.drawable.av_p3d_07
+    "p3d_08" -> R.drawable.av_p3d_08
+    "p3d_09" -> R.drawable.av_p3d_09
+    "p3d_10" -> R.drawable.av_p3d_10
+    "p3d_11" -> R.drawable.av_p3d_11
+    "p3d_12" -> R.drawable.av_p3d_12
+    "p3d_13" -> R.drawable.av_p3d_13
+    "p3d_14" -> R.drawable.av_p3d_14
+    "p3d_15" -> R.drawable.av_p3d_15
+    "p3d_16" -> R.drawable.av_p3d_16
+    "p3d_17" -> R.drawable.av_p3d_17
+    "p3d_18" -> R.drawable.av_p3d_18
+    "cute_19" -> R.drawable.av_cute_19
+    "cute_20" -> R.drawable.av_cute_20
+    "cute_21" -> R.drawable.av_cute_21
+    "cute_22" -> R.drawable.av_cute_22
+    "cute_23" -> R.drawable.av_cute_23
+    "cute_24" -> R.drawable.av_cute_24
+    "cute_25" -> R.drawable.av_cute_25
+    "cute_26" -> R.drawable.av_cute_26
+    "cute_27" -> R.drawable.av_cute_27
+    "cute_28" -> R.drawable.av_cute_28
+    "cute_29" -> R.drawable.av_cute_29
+    "cute_30" -> R.drawable.av_cute_30
+    "pack_01" -> R.drawable.av_pack_01
+    "pack_02" -> R.drawable.av_pack_02
+    "pack_03" -> R.drawable.av_pack_03
+    "pack_04" -> R.drawable.av_pack_04
+    "pack_05" -> R.drawable.av_pack_05
+    "pack_06" -> R.drawable.av_pack_06
+    "pack_07" -> R.drawable.av_pack_07
+    "pack_08" -> R.drawable.av_pack_08
+    "pack_09" -> R.drawable.av_pack_09
+    "pack_10" -> R.drawable.av_pack_10
+    "pack_11" -> R.drawable.av_pack_11
+    "pack_12" -> R.drawable.av_pack_12
+    "pack_13" -> R.drawable.av_pack_13
+    "pack_14" -> R.drawable.av_pack_14
+    "pack_15" -> R.drawable.av_pack_15
+    "pack_16" -> R.drawable.av_pack_16
+    "pack_17" -> R.drawable.av_pack_17
+    "pack_18" -> R.drawable.av_pack_18
+    "pack_19" -> R.drawable.av_pack_19
+    "pack_20" -> R.drawable.av_pack_20
+    "pack_21" -> R.drawable.av_pack_21
+    "pack_22" -> R.drawable.av_pack_22
+    "pack_23" -> R.drawable.av_pack_23
+    "pack_24" -> R.drawable.av_pack_24
+    "pack_25" -> R.drawable.av_pack_25
+    "pack_26" -> R.drawable.av_pack_26
+    "pack_27" -> R.drawable.av_pack_27
+    "pack_28" -> R.drawable.av_pack_28
+    "pack_29" -> R.drawable.av_pack_29
+    "pack_30" -> R.drawable.av_pack_30
+    "pack_31" -> R.drawable.av_pack_31
+    "pack_32" -> R.drawable.av_pack_32
+    "pack_33" -> R.drawable.av_pack_33
+    "pack_34" -> R.drawable.av_pack_34
+    "pack_35" -> R.drawable.av_pack_35
+    "pack_36" -> R.drawable.av_pack_36
+    "pack_37" -> R.drawable.av_pack_37
+    "pack_38" -> R.drawable.av_pack_38
+    "pack_39" -> R.drawable.av_pack_39
+    "pack_40" -> R.drawable.av_pack_40
+    "pack_41" -> R.drawable.av_pack_41
+    "pack_42" -> R.drawable.av_pack_42
+    "pack_43" -> R.drawable.av_pack_43
+    "pack_44" -> R.drawable.av_pack_44
+    "pack_45" -> R.drawable.av_pack_45
+    "pack_46" -> R.drawable.av_pack_46
+    "pack_47" -> R.drawable.av_pack_47
+    "pack_48" -> R.drawable.av_pack_48
     else -> R.drawable.sabri_avatar
+}
+
+fun profileAvatarGifRes(key: String): Int? = when (key) {
+    "cute_19" -> R.raw.av_gif_19
+    "cute_20" -> R.raw.av_gif_20
+    "cute_21" -> R.raw.av_gif_21
+    "cute_22" -> R.raw.av_gif_22
+    "cute_23" -> R.raw.av_gif_23
+    "cute_24" -> R.raw.av_gif_24
+    "cute_25" -> R.raw.av_gif_25
+    "cute_26" -> R.raw.av_gif_26
+    "cute_27" -> R.raw.av_gif_27
+    "cute_28" -> R.raw.av_gif_28
+    "cute_29" -> R.raw.av_gif_29
+    "cute_30" -> R.raw.av_gif_30
+    else -> null
+}
+
+@Composable
+fun ProfileAvatarGifImage(
+    gifResId: Int,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val gifLoader = remember(context) {
+        coil.ImageLoader.Builder(context)
+            .components {
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    add(coil.decode.ImageDecoderDecoder.Factory())
+                } else {
+                    add(coil.decode.GifDecoder.Factory())
+                }
+            }
+            .build()
+    }
+    AsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(gifResId)
+            .crossfade(false)
+            .build(),
+        imageLoader = gifLoader,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        contentScale = ContentScale.Crop
+    )
 }
 
 @Composable
 fun ProfileAvatarImage(
     avatarKey: String,
     contentDescription: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animateIfAvailable: Boolean = false
 ) {
-    if (avatarKey.startsWith("http://") || avatarKey.startsWith("https://")) {
-        AsyncImage(
+    val gifRes = if (animateIfAvailable) profileAvatarGifRes(avatarKey) else null
+    when {
+        gifRes != null -> ProfileAvatarGifImage(
+            gifResId = gifRes,
+            contentDescription = contentDescription,
+            modifier = modifier
+        )
+        avatarKey.startsWith("http://") || avatarKey.startsWith("https://") -> AsyncImage(
             model = avatarKey,
             contentDescription = contentDescription,
             modifier = modifier,
             contentScale = ContentScale.Crop
         )
-    } else {
-        Image(
+        else -> Image(
             painter = painterResource(id = profileAvatarRes(avatarKey)),
             contentDescription = contentDescription,
             modifier = modifier,
@@ -798,78 +944,83 @@ fun ProfileAvatarImage(
 
 @Composable
 fun PorritoSplashOverlay(onFinished: () -> Unit) {
-    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) {
-        progress.animateTo(1f, animationSpec = tween(durationMillis = 1550))
-        onFinished()
+    var finished by remember { mutableStateOf(false) }
+    val done = remember {
+        {
+            if (!finished) {
+                finished = true
+                onFinished()
+            }
+        }
     }
-    val p = progress.value
-    // Gentle laugh wiggle + subtle shorten/relax + warm smoke puffs rising
-    val wiggle = kotlin.math.sin(p * Math.PI * 6.0).toFloat() * (1f - p * 0.4f) * 5f
-    val bounceY = -kotlin.math.abs(kotlin.math.sin(p * Math.PI * 5.0)).toFloat() * 8f
-    val shrinkY = 1f - (p * 0.16f)
-    val glowAlpha = (0.35f + 0.45f * kotlin.math.abs(kotlin.math.sin(p * Math.PI * 3.0))).toFloat()
-
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(11_000L)
+        done()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE807050B)),
+            .background(Color.Black)
+            .clickable { done() },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier.size(220.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width / 2f
-                    // Floating translucent smoke puffs rising gently
-                    for (i in 0 until 4) {
-                        val phase = ((p * 1.4f + i * 0.25f) % 1f)
-                        val py = size.height * 0.36f - phase * size.height * 0.42f
-                        val px = cx + kotlin.math.sin((phase * 5f + i) * 1.3f) * (18f + phase * 26f)
-                        val rad = 12f + phase * 26f
-                        val a = (1f - phase) * 0.28f
-                        drawCircle(
-                            color = Color(0xFFE8DCF8).copy(alpha = a),
-                            radius = rad,
-                            center = Offset(px, py)
-                        )
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                android.widget.VideoView(ctx).apply {
+                    setVideoURI(Uri.parse("android.resource://${ctx.packageName}/${R.raw.avatar_porrito_anim}"))
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = false
+                        start()
                     }
-                    // Subtle warm ember pulse glow behind avatar
-                    drawCircle(
-                        color = Color(0xFFFF8A3D).copy(alpha = glowAlpha * 0.18f),
-                        radius = size.minDimension * 0.36f,
-                        center = Offset(cx, size.height * 0.48f)
-                    )
+                    setOnCompletionListener { done() }
+                    setOnErrorListener { _, _, _ ->
+                        done()
+                        true
+                    }
                 }
-                Image(
-                    painter = painterResource(id = R.drawable.avatar_porrito),
-                    contentDescription = "Porrito",
-                    modifier = Modifier
-                        .size(148.dp)
-                        .graphicsLayer {
-                            rotationZ = wiggle
-                            translationY = bounceY
-                            scaleX = 1f + p * 0.05f
-                            scaleY = shrinkY
-                        }
-                        .clip(CircleShape)
-                        .border(3.5.dp, DoradoCalido, CircleShape),
-                    contentScale = ContentScale.Crop
-                )
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Jeje... modo chill activado 😌",
-                color = DoradoCalido,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                "Relajando el catálogo",
-                color = BlancoNieve.copy(alpha = 0.72f),
-                fontSize = 12.sp
+        )
+        Text(
+            "Tocá para saltar",
+            color = Color.White.copy(alpha = 0.55f),
+            fontSize = 11.sp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(18.dp)
+        )
+    }
+}
+
+@Composable
+fun AvatarGifSplashOverlay(
+    avatarKey: String,
+    onFinished: () -> Unit
+) {
+    val gifRes = profileAvatarGifRes(avatarKey)
+    LaunchedEffect(avatarKey) {
+        if (gifRes == null) {
+            onFinished()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(2_300L)
+        onFinished()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xEE07050B))
+            .clickable { onFinished() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (gifRes != null) {
+            ProfileAvatarGifImage(
+                gifResId = gifRes,
+                contentDescription = avatarKey,
+                modifier = Modifier
+                    .size(210.dp)
+                    .clip(CircleShape)
+                    .border(3.5.dp, DoradoCalido, CircleShape)
             )
         }
     }
@@ -900,32 +1051,58 @@ fun ProfilePickerScreen(
     var editMode by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var selectedAvatar by remember { mutableStateOf("ghost") }
-    val avatarChoices = listOf(
-        "cat" to "Gatito",
-        "dog" to "Perrito",
-        "ghost" to "Cineasta",
-        "dragon" to "Dragón",
-        "porrito" to "Porrito",
-        "sabri" to "Sabri",
-        "https://api.dicebear.com/9.x/adventurer/png?seed=Luna&size=256&backgroundColor=2e104e" to "Luna",
-        "https://api.dicebear.com/9.x/adventurer/png?seed=Max&size=256&backgroundColor=1e1b4b" to "Max",
-        "https://api.dicebear.com/9.x/adventurer/png?seed=Noa&size=256&backgroundColor=3b0764" to "Noa",
-        "https://api.dicebear.com/9.x/adventurer/png?seed=Leo&size=256&backgroundColor=172554" to "Leo",
-        "https://api.dicebear.com/9.x/bottts/png?seed=Astro&size=256&backgroundColor=2e104e" to "Astro",
-        "https://api.dicebear.com/9.x/bottts/png?seed=Neon&size=256&backgroundColor=0f172a" to "Neon",
-        "https://api.dicebear.com/9.x/bottts/png?seed=Pixel&size=256&backgroundColor=312e81" to "Pixel",
-        "https://api.dicebear.com/9.x/bottts/png?seed=Cosmo&size=256&backgroundColor=4c1d95" to "Cosmo",
-        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Cine&size=256&backgroundColor=2e104e" to "Feliz",
-        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Cool&size=256&backgroundColor=1e293b" to "Cool",
-        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Night&size=256&backgroundColor=3b0764" to "Noche",
-        "https://api.dicebear.com/9.x/fun-emoji/png?seed=Star&size=256&backgroundColor=311042" to "Star",
-        "https://api.dicebear.com/9.x/lorelei/png?seed=Raven&size=256&backgroundColor=1f1033" to "Raven",
-        "https://api.dicebear.com/9.x/lorelei/png?seed=Mila&size=256&backgroundColor=2e104e" to "Mila",
-        "https://api.dicebear.com/9.x/big-smile/png?seed=Milo&size=256&backgroundColor=1e1b4b" to "Milo",
-        "https://api.dicebear.com/9.x/big-smile/png?seed=Kira&size=256&backgroundColor=3b0764" to "Kira",
-        "https://api.dicebear.com/9.x/thumbs/png?seed=Vibe&size=256&backgroundColor=2e104e" to "Vibe",
-        "https://api.dicebear.com/9.x/thumbs/png?seed=Chill&size=256&backgroundColor=0f172a" to "Chill"
-    )
+    val avatarCategories = remember {
+        listOf(
+            "Clásicos" to listOf(
+                "cat" to "Gato",
+                "dog" to "Perro",
+                "ghost" to "Fantasma",
+                "dragon" to "Dragón",
+                "porrito" to "Porrito"
+            ),
+            "Cute y Fantasía" to listOf(
+                "cute_19" to "Poción",
+                "cute_20" to "Nube",
+                "cute_21" to "Dragoncito",
+                "cute_22" to "Fantasmita",
+                "cute_23" to "Mate",
+                "cute_24" to "Cristal",
+                "cute_25" to "Cactus",
+                "cute_26" to "Medialuna",
+                "cute_27" to "Libro",
+                "cute_28" to "Planeta",
+                "cute_29" to "Pochoclos",
+                "cute_30" to "Luna"
+            ),
+            "Personajes 3D" to listOf(
+                "p3d_01" to "Afro",
+                "p3d_02" to "Gamer",
+                "p3d_03" to "Exploradora",
+                "p3d_04" to "Diseñador",
+                "p3d_05" to "Gótica",
+                "p3d_06" to "Músico",
+                "p3d_07" to "Maestro",
+                "p3d_08" to "Nébula",
+                "p3d_09" to "Acuático",
+                "p3d_10" to "Ajolote",
+                "p3d_11" to "Escarabajo",
+                "p3d_12" to "Peludo",
+                "p3d_13" to "Robot",
+                "p3d_14" to "Elfo",
+                "p3d_15" to "Musgo",
+                "p3d_16" to "Volcán",
+                "p3d_17" to "Hongo",
+                "p3d_18" to "Gato Tux"
+            ),
+            "Colección 3D" to (1..48).map { i ->
+                val num = i.toString().padStart(2, '0')
+                "pack_$num" to "#$num"
+            }
+        )
+    }
+    var selectedAvatarCat by remember { mutableStateOf("Cute y Fantasía") }
+    val avatarChoices = avatarCategories.firstOrNull { it.first == selectedAvatarCat }?.second
+        ?: avatarCategories.first().second
 
     Box(
         modifier = Modifier
@@ -1179,6 +1356,28 @@ fun ProfilePickerScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        avatarCategories.forEach { (catName, _) ->
+                            val isCatSel = selectedAvatarCat == catName
+                            Text(
+                                text = catName,
+                                color = if (isCatSel) NegroProfundo else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isCatSel) DoradoCalido else Color(0xFF231636))
+                                    .border(1.dp, if (isCatSel) DoradoCalido else GlassBorder, RoundedCornerShape(999.dp))
+                                    .clickable { selectedAvatarCat = catName }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                     Text("Elegí un avatar (${avatarChoices.size})", color = DoradoCalido, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Column(
                         modifier = Modifier
@@ -1207,6 +1406,7 @@ fun ProfilePickerScreen(
                                         ProfileAvatarImage(
                                             avatarKey = key,
                                             contentDescription = label,
+                                            animateIfAvailable = isSel,
                                             modifier = Modifier
                                                 .size(52.dp)
                                                 .clip(CircleShape)
@@ -1351,15 +1551,17 @@ fun PhoneBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF111115))
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         HomeTab.entries.forEach { tab ->
             var focused by remember { mutableStateOf(false) }
             val selected = activeTab == tab
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 60.dp)
+                    .padding(horizontal = 2.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (focused) NetflixRed else if (selected) Color(0xFF23232D) else Color.Transparent)
                     .border(
