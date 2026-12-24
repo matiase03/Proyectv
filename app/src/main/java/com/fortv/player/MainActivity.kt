@@ -414,6 +414,13 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                     profiles = updated
                     prefsForProfiles.saveProfiles(updated)
                 },
+                onEditProfile = { id, newName, newAvatarKey ->
+                    val updated = profiles.map {
+                        if (it.id == id) it.copy(name = newName.trim(), avatarKey = newAvatarKey) else it
+                    }
+                    profiles = updated
+                    prefsForProfiles.saveProfiles(updated)
+                },
                 onDeleteProfile = { id ->
                     if (profiles.size > 1) {
                         val updated = profiles.filterNot { it.id == id }
@@ -1100,6 +1107,7 @@ fun ProfilePickerScreen(
     backdropUrl: String,
     onSelectProfile: (PrefsManager.UserProfile) -> Unit,
     onAddProfile: (String, String) -> Unit,
+    onEditProfile: (String, String, String) -> Unit,
     onDeleteProfile: (String) -> Unit
 ) {
     var timeText by remember { mutableStateOf("") }
@@ -1116,6 +1124,7 @@ fun ProfilePickerScreen(
     }
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingProfileId by remember { mutableStateOf<String?>(null) }
     var editMode by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var selectedAvatar by remember { mutableStateOf("ghost") }
@@ -1197,7 +1206,7 @@ fun ProfilePickerScreen(
                 "av_arg_02" to "Senora",
                 "av_arg_03" to "Vecina",
                 "av_arg_04" to "Tio",
-                "av_arg10_01" to "El"
+                "av_arg10_01" to "El 10"
             ),
             "Terror Cute" to listOf(
                 "av_terr_01" to "Payaso",
@@ -1351,8 +1360,14 @@ fun ProfilePickerScreen(
                             .focusable()
                             .clickable {
                                 if (editMode) {
-                                    onDeleteProfile(profile.id)
-                                    if (profiles.size <= 2) editMode = false
+                                    editingProfileId = profile.id
+                                    newName = profile.name
+                                    selectedAvatar = profile.avatarKey
+                                    val foundCat = avatarCategories.firstOrNull { (_, items) ->
+                                        items.any { it.first == profile.avatarKey }
+                                    }?.first
+                                    if (foundCat != null) selectedAvatarCat = foundCat
+                                    showAddDialog = true
                                 } else {
                                     onSelectProfile(profile)
                                 }
@@ -1365,7 +1380,7 @@ fun ProfilePickerScreen(
                                 .border(
                                     width = if (focused) 4.dp else 2.dp,
                                     color = when {
-                                        editMode && focused -> Color(0xFFEF4444)
+                                        editMode && focused -> DoradoCalido
                                         focused -> DoradoCalido
                                         else -> Color(0x55FFFFFF)
                                     },
@@ -1381,7 +1396,7 @@ fun ProfilePickerScreen(
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (editMode && profiles.size > 1) "✕ ${profile.name}" else profile.name,
+                            text = if (editMode) "✎ ${profile.name}" else profile.name,
                             color = if (focused) Color.White else BlancoNieve.copy(alpha = 0.85f),
                             fontSize = 15.sp,
                             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
@@ -1400,6 +1415,7 @@ fun ProfilePickerScreen(
                             .onFocusChanged { addFocused = it.isFocused }
                             .focusable()
                             .clickable {
+                                editingProfileId = null
                                 newName = ""
                                 selectedAvatar = "ghost"
                                 showAddDialog = true
@@ -1490,7 +1506,12 @@ fun ProfilePickerScreen(
             onDismissRequest = { showAddDialog = false },
             containerColor = Color(0xF0120B1C),
             title = {
-                Text("Nuevo perfil", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (editingProfileId != null) "Editar perfil" else "Nuevo perfil",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1573,19 +1594,39 @@ fun ProfilePickerScreen(
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (newName.isNotBlank()) {
-                            onAddProfile(newName.trim(), selectedAvatar)
-                            showAddDialog = false
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val editId = editingProfileId
+                    if (editId != null && profiles.size > 1) {
+                        TextButton(
+                            onClick = {
+                                onDeleteProfile(editId)
+                                editingProfileId = null
+                                showAddDialog = false
+                                if (profiles.size <= 2) editMode = false
+                            }
+                        ) {
+                            Text("Eliminar", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
                         }
                     }
-                ) {
-                    Text("Guardar", color = DoradoCalido, fontWeight = FontWeight.Bold)
+                    TextButton(
+                        onClick = {
+                            if (newName.isNotBlank()) {
+                                if (editId != null) {
+                                    onEditProfile(editId, newName.trim(), selectedAvatar)
+                                } else {
+                                    onAddProfile(newName.trim(), selectedAvatar)
+                                }
+                                editingProfileId = null
+                                showAddDialog = false
+                            }
+                        }
+                    ) {
+                        Text("Guardar", color = DoradoCalido, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
+                TextButton(onClick = { editingProfileId = null; showAddDialog = false }) {
                     Text("Cancelar", color = Color.LightGray)
                 }
             }
