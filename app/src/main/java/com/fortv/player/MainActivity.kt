@@ -865,6 +865,73 @@ fun profileAvatarRes(key: String): Int = when (key) {
     "pack_46" -> R.drawable.av_pack_46
     "pack_47" -> R.drawable.av_pack_47
     "pack_48" -> R.drawable.av_pack_48
+    "av_elfo_01" -> R.drawable.av_elfo_01
+    "av_elfo_02" -> R.drawable.av_elfo_02
+    "av_elfo_03" -> R.drawable.av_elfo_03
+    "av_elfo_04" -> R.drawable.av_elfo_04
+    "av_elfo_05" -> R.drawable.av_elfo_05
+    "av_elfo_06" -> R.drawable.av_elfo_06
+    "av_elfo_07" -> R.drawable.av_elfo_07
+    "av_elfo_08" -> R.drawable.av_elfo_08
+    "av_elfo_09" -> R.drawable.av_elfo_09
+    "av_elfo_10" -> R.drawable.av_elfo_10
+    "av_elfo_11" -> R.drawable.av_elfo_11
+    "av_elfo_12" -> R.drawable.av_elfo_12
+    "av_elfo_13" -> R.drawable.av_elfo_13
+    "av_elfo_14" -> R.drawable.av_elfo_14
+    "av_elfo_15" -> R.drawable.av_elfo_15
+    "av_elfo_16" -> R.drawable.av_elfo_16
+    "av_pant_01" -> R.drawable.av_pant_01
+    "av_pant_02" -> R.drawable.av_pant_02
+    "av_pant_03" -> R.drawable.av_pant_03
+    "av_pant_04" -> R.drawable.av_pant_04
+    "av_pant_05" -> R.drawable.av_pant_05
+    "av_pant_06" -> R.drawable.av_pant_06
+    "av_arg_01" -> R.drawable.av_arg_01
+    "av_arg_02" -> R.drawable.av_arg_02
+    "av_arg_03" -> R.drawable.av_arg_03
+    "av_arg_04" -> R.drawable.av_arg_04
+    "av_arg10_01" -> R.drawable.av_arg10_01
+    "av_terr_01" -> R.drawable.av_terr_01
+    "av_terr_02" -> R.drawable.av_terr_02
+    "av_terr_03" -> R.drawable.av_terr_03
+    "av_terr_04" -> R.drawable.av_terr_04
+    "av_terr_05" -> R.drawable.av_terr_05
+    "av_terr_06" -> R.drawable.av_terr_06
+    "av_terr_07" -> R.drawable.av_terr_07
+    "av_terr_08" -> R.drawable.av_terr_08
+    "av_terr_09" -> R.drawable.av_terr_09
+    "av_terr_10" -> R.drawable.av_terr_10
+    "av_terr_11" -> R.drawable.av_terr_11
+    "av_terr_12" -> R.drawable.av_terr_12
+    "av_lol_01" -> R.drawable.av_lol_01
+    "av_lol_02" -> R.drawable.av_lol_02
+    "av_lol_03" -> R.drawable.av_lol_03
+    "av_lol_04" -> R.drawable.av_lol_04
+    "av_lol_05" -> R.drawable.av_lol_05
+    "av_lol_06" -> R.drawable.av_lol_06
+    "av_lol_07" -> R.drawable.av_lol_07
+    "av_lol_08" -> R.drawable.av_lol_08
+    "av_lol_09" -> R.drawable.av_lol_09
+    "av_lol_10" -> R.drawable.av_lol_10
+    "av_lol_11" -> R.drawable.av_lol_11
+    "av_lol_12" -> R.drawable.av_lol_12
+    "av_lol_13" -> R.drawable.av_lol_13
+    "av_lol_14" -> R.drawable.av_lol_14
+    "av_lol_15" -> R.drawable.av_lol_15
+    "av_lol_16" -> R.drawable.av_lol_16
+    "av_lol_17" -> R.drawable.av_lol_17
+    "av_lol_18" -> R.drawable.av_lol_18
+    "av_lol_19" -> R.drawable.av_lol_19
+    "av_lol_20" -> R.drawable.av_lol_20
+    "av_lol_21" -> R.drawable.av_lol_21
+    "av_lol_22" -> R.drawable.av_lol_22
+    "av_lol_23" -> R.drawable.av_lol_23
+    "av_lol_24" -> R.drawable.av_lol_24
+    "av_lol_25" -> R.drawable.av_lol_25
+    "av_lol_26" -> R.drawable.av_lol_26
+    "av_lol_27" -> R.drawable.av_lol_27
+    "av_lol_28" -> R.drawable.av_lol_28
     else -> R.drawable.sabri_avatar
 }
 
@@ -1098,7 +1165,84 @@ fun ProfilePickerScreen(
             "Colección 3D" to (1..48).map { i ->
                 val num = i.toString().padStart(2, '0')
                 "pack_$num" to "#$num"
-            }
+            },
+            "Elfo Oscuro" to listOf(
+                "av_elfo_01" to "Explorador",
+                "av_elfo_02" to "Pantera",
+                "av_elfo_03" to "Rey enano",
+                "av_elfo_04" to "Arquera",
+                "av_elfo_05" to "Guerrero",
+                "av_elfo_06" to "Mediano rubi",
+                "av_elfo_07" to "Mercenario",
+                "av_elfo_08" to "Asesino",
+                "av_elfo_09" to "Maestro",
+                "av_elfo_10" to "Matrona",
+                "av_elfo_11" to "Archimago",
+                "av_elfo_12" to "Mistico",
+                "av_elfo_13" to "Gnomo",
+                "av_elfo_14" to "Enano",
+                "av_elfo_15" to "Aventurera",
+                "av_elfo_16" to "Erudito"
+            ),
+            "Pantano" to listOf(
+                "av_pant_01" to "Troll bosque",
+                "av_pant_02" to "Burrito",
+                "av_pant_03" to "Princesa",
+                "av_pant_04" to "Gato",
+                "av_pant_05" to "Galletita",
+                "av_pant_06" to "Dragoncita"
+            ),
+            "Argentina" to listOf(
+                "av_arg_01" to "Abuela",
+                "av_arg_02" to "Senora",
+                "av_arg_03" to "Vecina",
+                "av_arg_04" to "Tio",
+                "av_arg10_01" to "El"
+            ),
+            "Terror Cute" to listOf(
+                "av_terr_01" to "Payaso",
+                "av_terr_02" to "Campamento",
+                "av_terr_03" to "Pesadilla",
+                "av_terr_04" to "Fantasma",
+                "av_terr_05" to "Muneca",
+                "av_terr_06" to "Muneco",
+                "av_terr_07" to "Monja",
+                "av_terr_08" to "Titere",
+                "av_terr_09" to "Conde",
+                "av_terr_10" to "Fantasma",
+                "av_terr_11" to "Novia",
+                "av_terr_12" to "Espiritu"
+            ),
+            "League of Legends" to listOf(
+                "av_lol_01" to "Pistolera",
+                "av_lol_02" to "Peleadora",
+                "av_lol_03" to "Hechicera",
+                "av_lol_04" to "Samurai",
+                "av_lol_05" to "Explorador",
+                "av_lol_06" to "Maga de luz",
+                "av_lol_07" to "Guardian",
+                "av_lol_08" to "Ninja",
+                "av_lol_09" to "Espiritu",
+                "av_lol_10" to "Inventor",
+                "av_lol_11" to "Bolita",
+                "av_lol_12" to "Brujita",
+                "av_lol_13" to "Ojo",
+                "av_lol_14" to "Guerrera",
+                "av_lol_15" to "Rey",
+                "av_lol_16" to "Sanador",
+                "av_lol_17" to "Hechicera",
+                "av_lol_18" to "Gatito",
+                "av_lol_19" to "Centinela",
+                "av_lol_20" to "Cordera",
+                "av_lol_21" to "Caballero",
+                "av_lol_22" to "Inventor",
+                "av_lol_23" to "Artillero",
+                "av_lol_24" to "Maguito",
+                "av_lol_25" to "Tahur",
+                "av_lol_26" to "Cachorro",
+                "av_lol_27" to "Caminante",
+                "av_lol_28" to "Artista"
+            )
         )
     }
     var selectedAvatarCat by remember { mutableStateOf("Cute y Fantasía") }
