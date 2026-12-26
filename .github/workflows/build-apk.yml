@@ -70,6 +70,6 @@ jobs:
         with:
           tag_name: v2.0.${{ github.run_number }}
           name: Sabri Player v2.0.${{ github.run_number }}
-          body: "Actualización automática de Sabri Player (Christmas Edition) — Nuevo logo aplicado en ícono, banner y avatar. Build #${{ github.run_number }}"
+          body: "Actualización automática de Sabri Player (Año Nuevo 2027 Edition) — Nuevo intro, ícono, banner y animaciones de Año Nuevo. Build #${{ github.run_number }}"
           files: SabriPlayer.apk
           make_latest: "true"

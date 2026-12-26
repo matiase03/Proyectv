@@ -348,7 +348,7 @@ object TmdbApi {
         Triple("tmdb_action", "Acción", "/discover/movie?language=es-MX&with_genres=28&sort_by=popularity.desc"),
         Triple("tmdb_comedy", "Comedia", "/discover/movie?language=es-MX&with_genres=35&sort_by=popularity.desc"),
         Triple("tmdb_horror", "Terror", "/discover/movie?language=es-MX&with_genres=27&sort_by=popularity.desc"),
-        Triple("tmdb_xmas", "Navidad", "/discover/movie?language=es-MX&with_keywords=207317&sort_by=popularity.desc"),
+        Triple("tmdb_xmas", "Año Nuevo 2027", "/discover/movie?language=es-MX&with_keywords=207317&sort_by=popularity.desc"),
         Triple("tmdb_anim", "Animación", "/discover/movie?language=es-MX&with_genres=16&sort_by=popularity.desc")
     )
 

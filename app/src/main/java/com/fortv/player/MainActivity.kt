@@ -669,49 +669,75 @@ fun SnowfallOverlay(modifier: Modifier = Modifier) {
     var tick by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(66L)
+            delay(75L)
             tick += 1L
         }
     }
-    val flakes = remember {
-        List(14) { i ->
+    val confetti = remember {
+        val palette = listOf(
+            Color(0xFFF5C451), // champagne gold
+            Color(0xFFE0B3FF), // soft violet
+            Color(0xFFFF7EC8), // festive rose
+            Color(0xFFFFF4D2)  // warm spark
+        )
+        List(16) { i ->
             Triple(
-                ((i * 37) % 100) / 100f,
-                ((i * 53) % 100) / 100f,
-                2.2f + (i % 3) * 1.1f
+                ((i * 37 + 11) % 100) / 100f,
+                ((i * 53 + 7) % 100) / 100f,
+                palette[i % palette.size]
             )
         }
     }
-    val sparkles = remember {
-        List(4) { i ->
-            Triple(
-                ((i * 71 + 13) % 100) / 100f,
-                ((i * 43 + 7) % 100) / 100f,
-                if (i % 2 == 0) VioletaNeon else DoradoCalido
-            )
-        }
+    val bursts = remember {
+        listOf(
+            Triple(0.18f, 0.22f, Color(0xFFF5C451)),
+            Triple(0.82f, 0.18f, Color(0xFFC084FC)),
+            Triple(0.72f, 0.34f, Color(0xFFFF7EC8)),
+            Triple(0.30f, 0.38f, Color(0xFFFFE08A))
+        )
     }
     Canvas(modifier = modifier) {
-        val t = tick * 0.066f
-        flakes.forEachIndexed { idx, (xBase, yBase, radius) ->
-            val speed = 0.022f + (idx % 5) * 0.008f
+        val t = tick * 0.075f
+        // Gentle golden & violet confetti drifting down
+        confetti.forEachIndexed { idx, (xBase, yBase, col) ->
+            val speed = 0.020f + (idx % 4) * 0.008f
             val yFrac = (yBase + t * speed) % 1f
-            val sway = sin((t * 1.4f + idx).toDouble()).toFloat() * 14f
+            val sway = sin((t * 1.5f + idx * 0.9f).toDouble()).toFloat() * 14f
             val x = (xBase * size.width + sway).coerceIn(0f, size.width)
             val y = yFrac * size.height
-            drawCircle(
-                color = BlancoNieve.copy(alpha = 0.14f + (idx % 4) * 0.06f),
-                radius = radius,
-                center = Offset(x, y)
+            val w = 4f + (idx % 3) * 2.2f
+            val h = if (idx % 2 == 0) w * 1.6f else w
+            drawRect(
+                color = col.copy(alpha = 0.22f + (idx % 3) * 0.10f),
+                topLeft = Offset(x, y),
+                size = androidx.compose.ui.geometry.Size(w, h)
             )
         }
-        sparkles.forEachIndexed { idx, (xFrac, yFrac, col) ->
-            val pulse = 0.5f + 0.5f * sin((t * 1.8f + idx * 0.9f).toDouble()).toFloat()
-            drawCircle(
-                color = col.copy(alpha = 0.06f + pulse * 0.10f),
-                radius = 12f + (idx % 3) * 6f,
-                center = Offset(xFrac * size.width, yFrac * size.height)
-            )
+        // Lightweight twinkling firework bursts (no blur, Flow Box friendly)
+        bursts.forEachIndexed { idx, (bxFrac, byFrac, col) ->
+            val cycle = (t * 0.42f + idx * 0.27f) % 1f
+            val radius = 10f + cycle * 44f
+            val alpha = ((1f - cycle) * 0.36f).coerceIn(0f, 0.36f)
+            val cx = bxFrac * size.width
+            val cy = byFrac * size.height
+            val rays = 8
+            for (r in 0 until rays) {
+                val ang = r * (2f * PI.toFloat() / rays) + idx * 0.35f
+                val sx = cx + kotlin.math.cos(ang.toDouble()).toFloat() * radius
+                val sy = cy + sin(ang.toDouble()).toFloat() * radius
+                drawCircle(
+                    color = col.copy(alpha = alpha),
+                    radius = 2.4f + (1f - cycle) * 1.4f,
+                    center = Offset(sx, sy)
+                )
+            }
+            if (cycle < 0.35f) {
+                drawCircle(
+                    color = Color(0xFFFFF8E1).copy(alpha = (0.35f - cycle)),
+                    radius = 4f,
+                    center = Offset(cx, cy)
+                )
+            }
         }
     }
 }
@@ -725,7 +751,7 @@ fun ChristmasLightsGarland(modifier: Modifier = Modifier) {
             phase = (phase + 0.35f) % (2f * PI.toFloat())
         }
     }
-    val bulbColors = remember { listOf(VioletaNeon, DoradoCalido, MagentaNavidad, RojoNavideno) }
+    val bulbColors = remember { listOf(DoradoCalido, VioletaNeon, Color(0xFFFFF4D2), Color(0xFFFF7EC8)) }
     Canvas(modifier = modifier.fillMaxWidth().height(26.dp)) {
         val path = Path().apply {
             moveTo(0f, 4f)
@@ -734,7 +760,7 @@ fun ChristmasLightsGarland(modifier: Modifier = Modifier) {
         }
         drawPath(
             path = path,
-            color = Color(0xFF1F4D36),
+            color = Color(0xFF3A294E),
             style = Stroke(width = 3f, cap = StrokeCap.Round)
         )
         val count = 9
@@ -1481,7 +1507,7 @@ fun ProfilePickerScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                "Feliz Navidad",
+                "¡Feliz Año Nuevo 2027!",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
@@ -2971,7 +2997,7 @@ fun NetflixHomeFeed(state: MainUiState, vm: MainViewModel, listState: LazyListSt
         if (randomChristmas.isNotEmpty()) {
             item {
                 Column {
-                    SectionHeader("Especial Navidad · Al azar", "Mezclar") {
+                    SectionHeader("Especial Año Nuevo · Al azar", "Mezclar") {
                         xmasSeed++
                     }
                     LazyRow(
