@@ -351,7 +351,6 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
     var profiles by remember { mutableStateOf(prefsForProfiles.getProfiles()) }
     var activeProfileId by remember { mutableStateOf(prefsForProfiles.getActiveProfileId()) }
     var showProfilePicker by remember { mutableStateOf(!isRecentSession) }
-    var showPorritoAnim by remember { mutableStateOf(false) }
     var activeGifSplashKey by remember { mutableStateOf<String?>(null) }
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
@@ -402,9 +401,7 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
                     prefsForProfiles.setActiveProfileId(p.id)
                     prefsForProfiles.markSessionActive()
                     showProfilePicker = false
-                    if (p.avatarKey == "porrito") {
-                        showPorritoAnim = true
-                    } else if (profileAvatarGifRes(p.avatarKey) != null) {
+                    if (profileAvatarGifRes(p.avatarKey) != null) {
                         activeGifSplashKey = p.avatarKey
                     }
                 },
@@ -449,13 +446,6 @@ fun ForTVApp(vm: MainViewModel = viewModel()) {
         exit = fadeOut(animationSpec = tween(420))
     ) {
         SabriIntroOverlay(onFinished = { showIntro = false })
-    }
-    AnimatedVisibility(
-        visible = showPorritoAnim,
-        enter = fadeIn(animationSpec = tween(220)),
-        exit = fadeOut(animationSpec = tween(420))
-    ) {
-        PorritoSplashOverlay(onFinished = { showPorritoAnim = false })
     }
     AnimatedVisibility(
         visible = activeGifSplashKey != null,
@@ -1039,56 +1029,6 @@ fun ProfileAvatarImage(
             contentDescription = contentDescription,
             modifier = modifier,
             contentScale = ContentScale.Crop
-        )
-    }
-}
-
-@Composable
-fun PorritoSplashOverlay(onFinished: () -> Unit) {
-    var finished by remember { mutableStateOf(false) }
-    val done = remember {
-        {
-            if (!finished) {
-                finished = true
-                onFinished()
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(11_000L)
-        done()
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .clickable { done() },
-        contentAlignment = Alignment.Center
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                android.widget.VideoView(ctx).apply {
-                    setVideoURI(Uri.parse("android.resource://${ctx.packageName}/${R.raw.avatar_porrito_anim}"))
-                    setOnPreparedListener { mp ->
-                        mp.isLooping = false
-                        start()
-                    }
-                    setOnCompletionListener { done() }
-                    setOnErrorListener { _, _, _ ->
-                        done()
-                        true
-                    }
-                }
-            }
-        )
-        Text(
-            "Tocá para saltar",
-            color = Color.White.copy(alpha = 0.55f),
-            fontSize = 11.sp,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(18.dp)
         )
     }
 }
